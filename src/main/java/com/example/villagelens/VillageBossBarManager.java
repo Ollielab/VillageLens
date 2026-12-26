@@ -1,6 +1,7 @@
 package com.example.villagelens;
 
 import org.bukkit.ChatColor;
+import org.bukkit.Sound;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
@@ -51,6 +52,7 @@ public class VillageBossBarManager {
         if (title.equals(titles.get(playerId))) {
             if (entering) {
                 bossBar.addPlayer(player);
+                playVillageEnterNoise(player);
                 animateProgress(playerId, bossBar, targetProgress);
             } else {
                 bossBar.setProgress(targetProgress);
@@ -63,6 +65,7 @@ public class VillageBossBarManager {
         if (entering) {
             bossBar.setProgress(0.0);
             bossBar.addPlayer(player);
+            playVillageEnterNoise(player);
             animateProgress(playerId, bossBar, targetProgress);
         } else {
             bossBar.setProgress(targetProgress);
@@ -161,6 +164,10 @@ public class VillageBossBarManager {
         };
         progressAnimations.put(playerId, animation);
         animation.runTaskTimer(plugin, 1L, 1L);
+    }
+
+    private void playVillageEnterNoise(Player player) {
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 0.7F, 1.25F);
     }
 
     private enum SettlementLevel {
