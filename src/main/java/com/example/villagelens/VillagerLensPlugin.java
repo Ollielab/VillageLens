@@ -121,7 +121,11 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     }
 
     private void saveDisabledPlayers() {
-        getConfig().set("disabled-players", disabledPlayers.stream().map(UUID::toString).toList());
+        List<String> playerIds = new ArrayList<>();
+        for (UUID playerId : disabledPlayers) {
+            playerIds.add(playerId.toString());
+        }
+        getConfig().set("disabled-players", playerIds);
         saveConfig();
     }
 
