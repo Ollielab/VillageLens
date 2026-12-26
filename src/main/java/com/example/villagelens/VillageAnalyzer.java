@@ -1,0 +1,236 @@
+package com.example.villagelens;
+
+import org.bukkit.Location;
+import org.bukkit.Raid;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Villager;
+import org.bukkit.entity.memory.MemoryKey;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public class VillageAnalyzer {
+
+    static final double VILLAGE_LINK_DISTANCE = 64.0;
+    static final double MAX_DYNAMIC_RADIUS = 64.0;
+
+    public VillageStats countVillageVillagers(Location center, double radius) {
+        return countVillageVillagers(center, radius, null);
+    }
+
+    public VillageStats countVillageVillagers(Location center, double radius, Collection<Villager> village) {
+        if (center.getWorld() == null) {
+            return new VillageStats(0, 0, 0, 0, 0);
+        }
+
+        Collection<Entity> nearby = center.getWorld().getNearbyEntities(
+                center, radius, radius, radius,
+                entity -> entity instanceof Villager
+        );
+
+        int total = 0;
+        int withHome = 0;
+        int employed = 0;
+        Set<String> poiLocations = new HashSet<>();
+        Set<String> bedLocations = new HashSet<>();
+
+        for (Entity entity : nearby) {
+            Villager villager = (Villager) entity;
+            if (village != null && !village.contains(villager)) {
+                continue;
+            }
+            total++;
+
+            Location home = villager.getMemory(MemoryKey.HOME);
+            if (home != null && home.getWorld() != null && home.getWorld().equals(center.getWorld())
+                    && home.distanceSquared(center) <= radius * radius) {
+                withHome++;
+                String bedLocation = home.getWorld().getName() + ":" + home.getBlockX()
+                        + ":" + home.getBlockY() + ":" + home.getBlockZ();
+                poiLocations.add(bedLocation);
+                if (home.getBlock().getType().name().endsWith("_BED") || home.getBlock().getType().name().equals("BED")) {
+                    bedLocations.add(bedLocation);
+                }
+            }
+
+            addPoiLocation(poiLocations, villager.getMemory(MemoryKey.JOB_SITE), center, radius);
+            addPoiLocation(poiLocations, villager.getMemory(MemoryKey.MEETING_POINT), center, radius);
+
+            if (villager.getProfession() != Villager.Profession.NONE
+                    && villager.getProfession() != Villager.Profession.NITWIT) {
+                employed++;
+            }
+
+        }
+
+        return new VillageStats(total, withHome, employed, bedLocations.size(), poiLocations.size());
+    }
+
+    public VillageStats countVillage(Collection<Villager> village) {
+        int withHome = 0;
+        int employed = 0;
+        Set<String> poiLocations = new HashSet<>();
+        Set<String> bedLocations = new HashSet<>();
+
+        for (Villager villager : village) {
+            Location home = villager.getMemory(MemoryKey.HOME);
+            if (home != null && home.getWorld() != null) {
+                withHome++;
+                String bedLocation = home.getWorld().getName() + ":" + home.getBlockX()
+                        + ":" + home.getBlockY() + ":" + home.getBlockZ();
+                poiLocations.add(bedLocation);
+                if (home.getBlock().getType().name().endsWith("_BED")
+                        || home.getBlock().getType().name().equals("BED")) {
+                    bedLocations.add(bedLocation);
+                }
+            }
+
+            addPoiLocation(poiLocations, villager.getMemory(MemoryKey.JOB_SITE), villager.getLocation(), Double.MAX_VALUE);
+            addPoiLocation(poiLocations, villager.getMemory(MemoryKey.MEETING_POINT), villager.getLocation(), Double.MAX_VALUE);
+
+            if (villager.getProfession() != Villager.Profession.NONE
+                    && villager.getProfession() != Villager.Profession.NITWIT) {
+                employed++;
+            }
+        }
+
+        return new VillageStats(village.size(), withHome, employed, bedLocations.size(), poiLocations.size());
+    }
+
+    public double calculateVillageRadius(Location center, Collection<Villager> village) {
+        double radiusSquared = 0.0;
+        for (Villager villager : village) {
+            radiusSquared = Math.max(radiusSquared, villager.getLocation().distanceSquared(center));
+            radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.HOME), center, radiusSquared);
+            radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.JOB_SITE), center, radiusSquared);
+            radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.MEETING_POINT), center, radiusSquared);
+        }
+        return Math.min(MAX_DYNAMIC_RADIUS, Math.sqrt(radiusSquared));
+    }
+
+    public Collection<Villager> findVillageVillagers(Location location) {
+        if (location.getWorld() == null) {
+            return List.of();
+        }
+
+        double linkDistanceSquared = VILLAGE_LINK_DISTANCE * VILLAGE_LINK_DISTANCE;
+        Collection<Entity> nearby = location.getWorld().getNearbyEntities(
+                location, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
+                entity -> entity instanceof Villager
+        );
+
+        Villager seed = null;
+        double nearestHomeDistanceSquared = linkDistanceSquared;
+        for (Entity entity : nearby) {
+            Villager villager = (Villager) entity;
+            Location home = villager.getMemory(MemoryKey.HOME);
+            if (home != null && home.getWorld() != null
+                    && home.getWorld().equals(location.getWorld())
+                    && home.getBlock().getType().name().endsWith("_BED")) {
+                double distanceSquared = home.distanceSquared(location);
+                if (distanceSquared <= nearestHomeDistanceSquared) {
+                    nearestHomeDistanceSquared = distanceSquared;
+                    seed = villager;
+                }
+            }
+        }
+
+        if (seed == null) {
+            return List.of();
+        }
+
+        Set<UUID> villageHomeIds = new HashSet<>();
+        Map<UUID, Villager> village = new HashMap<>();
+        List<Villager> frontier = new ArrayList<>();
+        frontier.add(seed);
+        village.put(seed.getUniqueId(), seed);
+        villageHomeIds.add(seed.getUniqueId());
+
+        for (int index = 0; index < frontier.size(); index++) {
+            Location currentHome = frontier.get(index).getMemory(MemoryKey.HOME);
+            Collection<Entity> neighbors = location.getWorld().getNearbyEntities(
+                    currentHome, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
+                    entity -> entity instanceof Villager
+            );
+            for (Entity entity : neighbors) {
+                Villager villager = (Villager) entity;
+                UUID villagerId = villager.getUniqueId();
+                Location home = villager.getMemory(MemoryKey.HOME);
+                if (home != null && home.getWorld() != null && home.getWorld().equals(location.getWorld())
+                        && home.getBlock().getType().name().endsWith("_BED")) {
+                    if (!villageHomeIds.contains(villagerId)
+                            && home.distanceSquared(currentHome) <= linkDistanceSquared) {
+                        villageHomeIds.add(villagerId);
+                        village.put(villagerId, villager);
+                        frontier.add(villager);
+                    }
+                } else if (villager.getLocation().distanceSquared(currentHome) <= linkDistanceSquared) {
+                    village.put(villagerId, villager);
+                }
+            }
+        }
+
+        return new ArrayList<>(village.values());
+    }
+
+    public boolean isNearVillage(Location location, Collection<Villager> village, double distance) {
+        if (location.getWorld() == null) {
+            return false;
+        }
+
+        double distanceSquared = distance * distance;
+        for (Villager villager : village) {
+            Location villagerLocation = villager.getLocation();
+            if (villagerLocation.getWorld() != null
+                    && villagerLocation.getWorld().equals(location.getWorld())
+                    && villagerLocation.distanceSquared(location) <= distanceSquared) {
+                return true;
+            }
+
+            Location home = villager.getMemory(MemoryKey.HOME);
+            if (home != null && home.getWorld() != null
+                    && home.getWorld().equals(location.getWorld())
+                    && home.distanceSquared(location) <= distanceSquared) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isRaidActive(Location location) {
+        if (location.getWorld() == null) {
+            return false;
+        }
+
+        double raidDistanceSquared = VILLAGE_LINK_DISTANCE * VILLAGE_LINK_DISTANCE;
+        for (Raid raid : location.getWorld().getRaids()) {
+            if (raid.getStatus() == Raid.RaidStatus.ONGOING
+                    && raid.getLocation().distanceSquared(location) <= raidDistanceSquared) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private double getMaxPoiDistanceSquared(Location poi, Location center, double currentMax) {
+        if (poi != null && poi.getWorld() != null && poi.getWorld().equals(center.getWorld())) {
+            return Math.max(currentMax, poi.distanceSquared(center));
+        }
+        return currentMax;
+    }
+
+    private void addPoiLocation(Set<String> poiLocations, Location poi, Location center, double radius) {
+        if (poi != null && poi.getWorld() != null
+                && poi.getWorld().equals(center.getWorld())
+                && poi.distanceSquared(center) <= radius * radius) {
+            poiLocations.add(poi.getWorld().getName() + ":" + poi.getBlockX()
+                    + ":" + poi.getBlockY() + ":" + poi.getBlockZ());
+        }
+    }
+}

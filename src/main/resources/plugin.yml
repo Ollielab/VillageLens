@@ -1,0 +1,17 @@
+name: VillageLens
+version: 1.0.0
+main: com.example.villagelens.VillagerLensPlugin
+api-version: '1.19'
+description: Counts villagers belonging to a village around a player or location.
+
+commands:
+  villagelens:
+    description: Counts villagers or toggles VillageLens.
+    usage: /villagelens [enable|disable|radius]
+    aliases: [vcount]
+    permission: villagelens.use
+
+permissions:
+  villagelens.use:
+    description: Allows counting villagers in a village.
+    default: true
