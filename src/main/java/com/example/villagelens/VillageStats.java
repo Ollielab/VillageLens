@@ -7,6 +7,5 @@ public record VillageStats(
         int poiCount,
         int ironGolems,
         int centerX,
-        int centerZ,
-        int distanceFromPlayer
+        int centerZ
 ) {}

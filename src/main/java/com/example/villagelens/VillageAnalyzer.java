@@ -42,18 +42,15 @@ public class VillageAnalyzer {
 
     public VillageStats countVillage(Collection<Villager> village, Location playerLocation) {
         if (village == null || village.isEmpty()) {
-            return new VillageStats(0, 0, 0, 0, 0, 0, 0, 0);
+            return new VillageStats(0, 0, 0, 0, 0, 0, 0);
         }
 
         if (playerLocation != null && playerLocation.getWorld() != null) {
             VillageStats cached = getCachedVillageStats(village);
             if (cached != null) {
-                Location villageCenter = new Location(playerLocation.getWorld(),
-                        cached.centerX(), 0.0, cached.centerZ());
-                int distance = calculateHorizontalDistance(villageCenter, playerLocation);
                 return new VillageStats(cached.totalVillagers(), cached.employed(),
                         cached.validBeds(), cached.poiCount(), cached.ironGolems(),
-                        cached.centerX(), cached.centerZ(), distance);
+                        cached.centerX(), cached.centerZ());
             }
         }
         int employed = 0;
@@ -90,13 +87,9 @@ public class VillageAnalyzer {
         }
 
         int ironGolems = countIronGolems(village);
-        int distance = playerLocation != null && villageCenter != null
-                ? calculateHorizontalDistance(villageCenter, playerLocation)
-                : 0;
         VillageStats result = new VillageStats(village.size(), employed, bedLocations.size(), poiLocations.size(), ironGolems,
                 villageCenter != null ? villageCenter.getBlockX() : 0,
-                villageCenter != null ? villageCenter.getBlockZ() : 0,
-                distance);
+                villageCenter != null ? villageCenter.getBlockZ() : 0);
         cacheVillageStats(village, result);
         return result;
     }
@@ -278,16 +271,6 @@ public class VillageAnalyzer {
             return reference;
         }
         return new Location(world, x / count, 0.0, z / count);
-    }
-
-    private int calculateHorizontalDistance(Location first, Location second) {
-        if (first.getWorld() == null || second.getWorld() == null
-                || !first.getWorld().equals(second.getWorld())) {
-            return 0;
-        }
-        double dx = first.getX() - second.getX();
-        double dz = first.getZ() - second.getZ();
-        return (int) Math.round(Math.sqrt(dx * dx + dz * dz));
     }
 
     private int countIronGolems(Collection<Villager> village) {
