@@ -31,7 +31,7 @@ public class VillageAnalyzer {
 
     public VillageStats countVillageVillagers(Location center, double radius, Collection<Villager> village) {
         if (center.getWorld() == null) {
-            return new VillageStats(0, 0, 0, 0, 0, 0);
+            return new VillageStats(0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
 
         Collection<Entity> nearby = center.getWorld().getNearbyEntities(
@@ -76,10 +76,21 @@ public class VillageAnalyzer {
         scanPhysicalBeds(center, radius, bedLocations);
 
         int ironGolems = countIronGolems(center, radius, village);
-        return new VillageStats(total, withHome, employed, bedLocations.size(), poiLocations.size(), ironGolems);
+        Location villageCenter = calculateVillageCenter(village, center);
+        int distance = villageCenter != null
+                ? calculateHorizontalDistance(villageCenter, center)
+                : 0;
+        return new VillageStats(total, withHome, employed, bedLocations.size(), poiLocations.size(), ironGolems,
+                villageCenter != null ? villageCenter.getBlockX() : center.getBlockX(),
+                villageCenter != null ? villageCenter.getBlockZ() : center.getBlockZ(),
+                distance);
     }
 
     public VillageStats countVillage(Collection<Villager> village) {
+        return countVillage(village, null);
+    }
+
+    public VillageStats countVillage(Collection<Villager> village, Location playerLocation) {
         int withHome = 0;
         int employed = 0;
         Set<String> poiLocations = new HashSet<>();
@@ -110,7 +121,14 @@ public class VillageAnalyzer {
         }
 
         int ironGolems = countIronGolems(village);
-        return new VillageStats(village.size(), withHome, employed, bedLocations.size(), poiLocations.size(), ironGolems);
+        Location villageCenter = calculateVillageCenter(village, playerLocation);
+        int distance = playerLocation != null && villageCenter != null
+                ? calculateHorizontalDistance(villageCenter, playerLocation)
+                : 0;
+        return new VillageStats(village.size(), withHome, employed, bedLocations.size(), poiLocations.size(), ironGolems,
+                villageCenter != null ? villageCenter.getBlockX() : 0,
+                villageCenter != null ? villageCenter.getBlockZ() : 0,
+                distance);
     }
 
     public double calculateVillageRadius(Location center, Collection<Villager> village) {
@@ -231,6 +249,43 @@ public class VillageAnalyzer {
             }
         }
         return false;
+    }
+
+    private Location calculateVillageCenter(Collection<Villager> village, Location reference) {
+        if (village == null || village.isEmpty()) {
+            return null;
+        }
+
+        World world = null;
+        double x = 0.0;
+        double z = 0.0;
+        int count = 0;
+        for (Villager villager : village) {
+            Location location = villager.getLocation();
+            if (world == null) {
+                world = location.getWorld();
+            }
+            if (world != null && location.getWorld() != null && world.equals(location.getWorld())) {
+                x += location.getX();
+                z += location.getZ();
+                count++;
+            }
+        }
+
+        if (world == null || count == 0) {
+            return reference;
+        }
+        return new Location(world, x / count, 0.0, z / count);
+    }
+
+    private int calculateHorizontalDistance(Location first, Location second) {
+        if (first.getWorld() == null || second.getWorld() == null
+                || !first.getWorld().equals(second.getWorld())) {
+            return 0;
+        }
+        double dx = first.getX() - second.getX();
+        double dz = first.getZ() - second.getZ();
+        return (int) Math.round(Math.sqrt(dx * dx + dz * dz));
     }
 
     private int countIronGolems(Location center, double radius, Collection<Villager> village) {

@@ -39,7 +39,8 @@ public class VillageBossBarManager {
                 : Math.min(1.0, stats.totalVillagers() / (double) stats.validBeds());
         SettlementLevel level = SettlementLevel.forPopulation(stats.totalVillagers());
         bossBar.setColor(level.barColor);
-        String title = level.textColor + level.name
+        String title = ChatColor.WHITE.toString() + stats.distanceFromPlayer() + "m"
+                + " | " + level.textColor + level.name
                 + ChatColor.WHITE + " | Pop: " + stats.totalVillagers() + "/" + stats.validBeds()
                 + " | Jobs: " + stats.employed()
                 + " | Golems: " + stats.ironGolems();

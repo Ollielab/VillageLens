@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public class VillageLensConfig {
-    private static final long DEFAULT_UPDATE_INTERVAL_TICKS = 40L;
+    private static final long DEFAULT_UPDATE_INTERVAL_TICKS = 20L;
     private static final double DEFAULT_BOSS_BAR_DISTANCE = 64.0;
 
     private final JavaPlugin plugin;

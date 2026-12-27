@@ -6,5 +6,8 @@ public record VillageStats(
         int employed,
         int validBeds,
         int poiCount,
-        int ironGolems
+        int ironGolems,
+        int centerX,
+        int centerZ,
+        int distanceFromPlayer
 ) {}

@@ -131,7 +131,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             tracker.track(playerId, village);
         }
 
-        VillageStats stats = analyzer.countVillage(village);
+        VillageStats stats = analyzer.countVillage(village, location);
         if (stats.totalVillagers() == 0 && stats.poiCount() == 0) {
             fadeOutBossBar(player);
             return;
