@@ -144,33 +144,45 @@ public class VillageAnalyzer {
             return List.of();
         }
 
-        Set<UUID> villageHomeIds = new HashSet<>();
         Map<UUID, Villager> village = new HashMap<>();
         List<Villager> frontier = new ArrayList<>();
         frontier.add(seed);
         village.put(seed.getUniqueId(), seed);
-        villageHomeIds.add(seed.getUniqueId());
 
         for (int index = 0; index < frontier.size(); index++) {
-            Location currentHome = frontier.get(index).getMemory(MemoryKey.HOME);
+            Villager currentVillager = frontier.get(index);
+            Location currentLocation = currentVillager.getLocation();
+            Location currentHome = currentVillager.getMemory(MemoryKey.HOME);
+            if (currentHome == null || currentHome.getWorld() == null
+                    || !currentHome.getWorld().equals(location.getWorld())) {
+                currentHome = currentLocation;
+            }
+
             Collection<Entity> neighbors = location.getWorld().getNearbyEntities(
-                    currentHome, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
+                    currentLocation, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
                     entity -> entity instanceof Villager
             );
             for (Entity entity : neighbors) {
                 Villager villager = (Villager) entity;
                 UUID villagerId = villager.getUniqueId();
+                if (village.containsKey(villagerId)) {
+                    continue;
+                }
+
                 Location home = villager.getMemory(MemoryKey.HOME);
-                if (home != null && home.getWorld() != null && home.getWorld().equals(location.getWorld())
-                        && home.getBlock().getType().name().endsWith("_BED")) {
-                    if (!villageHomeIds.contains(villagerId)
-                            && home.distanceSquared(currentHome) <= linkDistanceSquared) {
-                        villageHomeIds.add(villagerId);
+                boolean hasValidBed = home != null && home.getWorld() != null
+                        && home.getWorld().equals(location.getWorld())
+                        && home.getBlock().getType().name().endsWith("_BED");
+
+                if (hasValidBed) {
+                    if (home.distanceSquared(currentHome) <= linkDistanceSquared
+                            || villager.getLocation().distanceSquared(currentLocation) <= linkDistanceSquared) {
                         village.put(villagerId, villager);
                         frontier.add(villager);
                     }
-                } else if (villager.getLocation().distanceSquared(currentHome) <= linkDistanceSquared) {
+                } else if (villager.getLocation().distanceSquared(currentLocation) <= linkDistanceSquared) {
                     village.put(villagerId, villager);
+                    frontier.add(villager);
                 }
             }
         }
