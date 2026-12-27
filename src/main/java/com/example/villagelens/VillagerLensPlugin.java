@@ -9,6 +9,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -80,6 +81,19 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         getServer().getScheduler().runTaskLater(this, () -> {
             if (player.isOnline()) {
+                updateBossBar(player);
+            }
+        }, 1L);
+    }
+
+    @EventHandler
+    public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
+        Player player = event.getPlayer();
+        trackedVillages.remove(player.getUniqueId());
+        bossBarManager.remove(player);
+
+        getServer().getScheduler().runTaskLater(this, () -> {
+            if (player.isOnline() && player.getWorld() != event.getFrom()) {
                 updateBossBar(player);
             }
         }, 1L);
