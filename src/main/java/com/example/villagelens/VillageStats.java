@@ -5,5 +5,6 @@ public record VillageStats(
         int withHome,
         int employed,
         int validBeds,
-        int poiCount
+        int poiCount,
+        int ironGolems
 ) {}

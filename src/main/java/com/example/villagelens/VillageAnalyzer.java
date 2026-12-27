@@ -6,6 +6,7 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.type.Bed;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.IronGolem;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.memory.MemoryKey;
 
@@ -30,7 +31,7 @@ public class VillageAnalyzer {
 
     public VillageStats countVillageVillagers(Location center, double radius, Collection<Villager> village) {
         if (center.getWorld() == null) {
-            return new VillageStats(0, 0, 0, 0, 0);
+            return new VillageStats(0, 0, 0, 0, 0, 0);
         }
 
         Collection<Entity> nearby = center.getWorld().getNearbyEntities(
@@ -74,7 +75,8 @@ public class VillageAnalyzer {
         bedLocations.clear();
         scanPhysicalBeds(center, radius, bedLocations);
 
-        return new VillageStats(total, withHome, employed, bedLocations.size(), poiLocations.size());
+        int ironGolems = countIronGolems(center, radius, village);
+        return new VillageStats(total, withHome, employed, bedLocations.size(), poiLocations.size(), ironGolems);
     }
 
     public VillageStats countVillage(Collection<Villager> village) {
@@ -107,7 +109,8 @@ public class VillageAnalyzer {
             scanPhysicalBeds(villager.getLocation(), BED_SEARCH_DISTANCE, bedLocations);
         }
 
-        return new VillageStats(village.size(), withHome, employed, bedLocations.size(), poiLocations.size());
+        int ironGolems = countIronGolems(village);
+        return new VillageStats(village.size(), withHome, employed, bedLocations.size(), poiLocations.size(), ironGolems);
     }
 
     public double calculateVillageRadius(Location center, Collection<Villager> village) {
@@ -228,6 +231,55 @@ public class VillageAnalyzer {
             }
         }
         return false;
+    }
+
+    private int countIronGolems(Location center, double radius, Collection<Villager> village) {
+        if (center.getWorld() == null) {
+            return 0;
+        }
+
+        Set<UUID> golemIds = new HashSet<>();
+        Collection<Entity> nearby = center.getWorld().getNearbyEntities(
+                center, radius, radius, radius,
+                entity -> entity instanceof IronGolem
+        );
+
+        for (Entity entity : nearby) {
+            IronGolem golem = (IronGolem) entity;
+            if (village != null) {
+                boolean belongsToVillage = false;
+                for (Villager villager : village) {
+                    if (golem.getLocation().distanceSquared(villager.getLocation())
+                            <= VILLAGE_LINK_DISTANCE * VILLAGE_LINK_DISTANCE) {
+                        belongsToVillage = true;
+                        break;
+                    }
+                }
+                if (!belongsToVillage) {
+                    continue;
+                }
+            }
+            golemIds.add(golem.getUniqueId());
+        }
+        return golemIds.size();
+    }
+
+    private int countIronGolems(Collection<Villager> village) {
+        if (village.isEmpty()) {
+            return 0;
+        }
+
+        Set<UUID> golemIds = new HashSet<>();
+        for (Villager villager : village) {
+            Collection<Entity> nearby = villager.getWorld().getNearbyEntities(
+                    villager.getLocation(), VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
+                    entity -> entity instanceof IronGolem
+            );
+            for (Entity entity : nearby) {
+                golemIds.add(entity.getUniqueId());
+            }
+        }
+        return golemIds.size();
     }
 
     private boolean isValidBedLocation(Location location, org.bukkit.World world) {

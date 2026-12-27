@@ -41,7 +41,8 @@ public class VillageBossBarManager {
         bossBar.setColor(level.barColor);
         String title = level.textColor + level.name
                 + ChatColor.WHITE + " | Pop: " + stats.totalVillagers() + "/" + stats.validBeds()
-                + " | Jobs: " + stats.employed();
+                + " | Jobs: " + stats.employed()
+                + " | Golems: " + stats.ironGolems();
         if (title.equals(titles.get(playerId))) {
             if (entering) {
                 bossBar.addPlayer(player);
