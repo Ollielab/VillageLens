@@ -2,6 +2,9 @@ package com.example.villagelens;
 
 import org.bukkit.Location;
 import org.bukkit.Raid;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.type.Bed;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.memory.MemoryKey;
@@ -19,6 +22,7 @@ public class VillageAnalyzer {
 
     static final double VILLAGE_LINK_DISTANCE = 64.0;
     static final double MAX_DYNAMIC_RADIUS = 64.0;
+    static final int BED_SEARCH_DISTANCE = 48;
 
     public VillageStats countVillageVillagers(Location center, double radius) {
         return countVillageVillagers(center, radius, null);
@@ -69,6 +73,9 @@ public class VillageAnalyzer {
 
         }
 
+        bedLocations.clear();
+        scanPhysicalBeds(center, radius, bedLocations);
+
         return new VillageStats(total, withHome, employed, bedLocations.size(), poiLocations.size());
     }
 
@@ -97,6 +104,11 @@ public class VillageAnalyzer {
                     && villager.getProfession() != Villager.Profession.NITWIT) {
                 employed++;
             }
+        }
+
+        bedLocations.clear();
+        for (Villager villager : village) {
+            scanPhysicalBeds(villager.getLocation(), BED_SEARCH_DISTANCE, bedLocations);
         }
 
         return new VillageStats(village.size(), withHome, employed, bedLocations.size(), poiLocations.size());
@@ -227,6 +239,57 @@ public class VillageAnalyzer {
             }
         }
         return false;
+    }
+
+    private void scanPhysicalBeds(Location center, double radius, Set<String> bedLocations) {
+        if (center.getWorld() == null) {
+            return;
+        }
+
+        World world = center.getWorld();
+        int centerX = center.getBlockX();
+        int centerY = center.getBlockY();
+        int centerZ = center.getBlockZ();
+        int blockRadius = (int) Math.ceil(radius);
+
+        int minY = Math.max(world.getMinHeight(), centerY - blockRadius);
+        int maxY = Math.min(world.getMaxHeight() - 1, centerY + blockRadius);
+        for (int x = centerX - blockRadius; x <= centerX + blockRadius; x++) {
+            for (int z = centerZ - blockRadius; z <= centerZ + blockRadius; z++) {
+                for (int y = minY; y <= maxY; y++) {
+                    Block block = world.getBlockAt(x, y, z);
+                    if (!(block.getBlockData() instanceof Bed bed)) {
+                        continue;
+                    }
+
+                    int otherX = x;
+                    int otherZ = z;
+                    if (bed.getPart() == Bed.Part.HEAD) {
+                        switch (bed.getFacing()) {
+                            case SOUTH -> otherZ--;
+                            case NORTH -> otherZ++;
+                            case EAST -> otherX--;
+                            case WEST -> otherX++;
+                            default -> {
+                            }
+                        }
+                    } else {
+                        switch (bed.getFacing()) {
+                            case SOUTH -> otherZ++;
+                            case NORTH -> otherZ--;
+                            case EAST -> otherX++;
+                            case WEST -> otherX--;
+                            default -> {
+                            }
+                        }
+                    }
+
+                    int bedX = Math.min(x, otherX);
+                    int bedZ = Math.min(z, otherZ);
+                    bedLocations.add(world.getName() + ":BED:" + bedX + ":" + y + ":" + bedZ);
+                }
+            }
+        }
     }
 
     private double getMaxPoiDistanceSquared(Location poi, Location center, double currentMax) {
