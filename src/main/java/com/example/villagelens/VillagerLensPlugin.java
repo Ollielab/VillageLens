@@ -17,6 +17,8 @@ import java.util.UUID;
 
 public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
+    private static final long PLAYER_JOIN_UPDATE_DELAY_TICKS = 40L;
+
     private BukkitTask updateTask;
     private final VillageAnalyzer analyzer = new VillageAnalyzer();
     private final VillageTracker tracker = new VillageTracker();
@@ -53,7 +55,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             if (player.isOnline()) {
                 updateBossBar(player);
             }
-        }, 1L);
+        }, PLAYER_JOIN_UPDATE_DELAY_TICKS);
     }
 
     @EventHandler
