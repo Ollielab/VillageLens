@@ -34,20 +34,19 @@ public class VillageBossBarManager {
         BossBar bossBar = bossBars.computeIfAbsent(player.getUniqueId(),
             id -> plugin.getServer().createBossBar("", BarColor.WHITE, BarStyle.SEGMENTED_12));
         UUID playerId = player.getUniqueId();
-        if (fadingPlayers.remove(playerId)) {
-            BukkitRunnable animation = progressAnimations.remove(playerId);
-            if (animation != null) {
-                animation.cancel();
-            }
+        fadingPlayers.remove(playerId);
+        BukkitRunnable previousAnimation = progressAnimations.remove(playerId);
+        if (previousAnimation != null) {
+            previousAnimation.cancel();
         }
         boolean entering = !bossBar.getPlayers().contains(player);
         double targetProgress = stats.validBeds() == 0
                 ? 0.0
-                : Math.min(1.0, stats.withHome() / (double) stats.validBeds());
+                : Math.min(1.0, stats.totalVillagers() / (double) stats.validBeds());
         SettlementLevel level = SettlementLevel.forPopulation(stats.totalVillagers());
         bossBar.setColor(level.barColor);
         String title = level.textColor + level.name
-                + ChatColor.WHITE + " | Pop: " + stats.withHome() + "/" + stats.validBeds()
+                + ChatColor.WHITE + " | Pop: " + stats.totalVillagers() + "/" + stats.validBeds()
                 + " | Jobs: " + stats.employed();
         if (title.equals(titles.get(playerId))) {
             if (entering) {

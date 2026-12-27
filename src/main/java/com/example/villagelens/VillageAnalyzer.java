@@ -49,14 +49,14 @@ public class VillageAnalyzer {
 
             Location home = villager.getMemory(MemoryKey.HOME);
             if (home != null && home.getWorld() != null && home.getWorld().equals(center.getWorld())
-                    && home.distanceSquared(center) <= radius * radius) {
+                    && home.distanceSquared(center) <= radius * radius
+                    && (home.getBlock().getType().name().endsWith("_BED")
+                    || home.getBlock().getType().name().equals("BED"))) {
                 withHome++;
                 String bedLocation = home.getWorld().getName() + ":" + home.getBlockX()
                         + ":" + home.getBlockY() + ":" + home.getBlockZ();
                 poiLocations.add(bedLocation);
-                if (home.getBlock().getType().name().endsWith("_BED") || home.getBlock().getType().name().equals("BED")) {
-                    bedLocations.add(bedLocation);
-                }
+                bedLocations.add(bedLocation);
             }
 
             addPoiLocation(poiLocations, villager.getMemory(MemoryKey.JOB_SITE), center, radius);
@@ -80,15 +80,14 @@ public class VillageAnalyzer {
 
         for (Villager villager : village) {
             Location home = villager.getMemory(MemoryKey.HOME);
-            if (home != null && home.getWorld() != null) {
+            if (home != null && home.getWorld() != null
+                    && (home.getBlock().getType().name().endsWith("_BED")
+                    || home.getBlock().getType().name().equals("BED"))) {
                 withHome++;
                 String bedLocation = home.getWorld().getName() + ":" + home.getBlockX()
                         + ":" + home.getBlockY() + ":" + home.getBlockZ();
                 poiLocations.add(bedLocation);
-                if (home.getBlock().getType().name().endsWith("_BED")
-                        || home.getBlock().getType().name().equals("BED")) {
-                    bedLocations.add(bedLocation);
-                }
+                bedLocations.add(bedLocation);
             }
 
             addPoiLocation(poiLocations, villager.getMemory(MemoryKey.JOB_SITE), villager.getLocation(), Double.MAX_VALUE);
