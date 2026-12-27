@@ -67,11 +67,6 @@ public class VillageBossBarManager {
         }
     }
 
-    public boolean hasBossBar(Player player) {
-        BossBar bossBar = bossBars.get(player.getUniqueId());
-        return bossBar != null && bossBar.getPlayers().contains(player);
-    }
-
     public void fadeOut(Player player) {
         UUID playerId = player.getUniqueId();
         BossBar bossBar = bossBars.get(playerId);

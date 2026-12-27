@@ -18,6 +18,14 @@ The boss bar displays distance, settlement tier, population, employed villagers,
 - `/villagelens enable` - Enable the boss bar
 - `/villagelens disable` - Disable the boss bar
 
+## Configuration
+
+```yaml
+update-interval-ticks: 20
+boss-bar-distance: 64.0
+disabled-players: []
+```
+
 ## Permission
 
 `villagelens.stats` (default: `true`)

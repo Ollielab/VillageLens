@@ -25,8 +25,7 @@ public class VillageLensConfig {
         for (String playerId : plugin.getConfig().getStringList("disabled-players")) {
             try {
                 disabledPlayers.add(UUID.fromString(playerId));
-            } catch (IllegalArgumentException exception) {
-                plugin.getLogger().warning("Ignoring invalid player UUID in disabled-players: " + playerId);
+            } catch (IllegalArgumentException ignored) {
             }
         }
     }

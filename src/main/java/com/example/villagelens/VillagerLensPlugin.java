@@ -6,6 +6,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -44,8 +46,6 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
                 updateBossBar(player);
             }
         }, 20L, config.updateIntervalTicks());
-
-        getLogger().info("VillageLens enabled!");
     }
 
     @EventHandler
@@ -72,6 +72,20 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onBlockBreak(BlockBreakEvent event) {
+        if (event.getBlock().getBlockData() instanceof org.bukkit.block.data.type.Bed) {
+            analyzer.invalidateBedCache();
+        }
+    }
+
+    @EventHandler
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (event.getBlock().getBlockData() instanceof org.bukkit.block.data.type.Bed) {
+            analyzer.invalidateBedCache();
+        }
+    }
+
+    @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         tracker.remove(playerId);
@@ -89,14 +103,6 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         tracker.clear();
     }
 
-    public VillageStats countVillageVillagers(Location center, double radius) {
-        return analyzer.countVillageVillagers(center, radius);
-    }
-
-
-
-
-
 
     private void refreshAllPlayers() {
         for (Player player : getServer().getOnlinePlayers()) {
@@ -107,7 +113,11 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     private void updateBossBar(Player player) {
         Location location = player.getLocation();
 
-        if (config.isDisabled(player.getUniqueId()) || analyzer.isRaidActive(location)) {
+        if (config.isDisabled(player.getUniqueId())) {
+            removeBossBar(player);
+            return;
+        }
+        if (analyzer.isRaidActive(location)) {
             removeBossBar(player);
             return;
         }
