@@ -31,8 +31,11 @@ public class VillageAnalyzer {
     private record RaidCacheEntry(long expiresAtMillis, List<Location> raidLocations) {}
     private record VillageStatsCacheEntry(long expiresAtMillis, VillageStats stats) {}
 
+    public record VillageBorder(Location center, double radius) {}
+
     private static final double BED_SEARCH_FALLBACK_DISTANCE = 48.0;
     static final double VILLAGE_LINK_DISTANCE = 128.0;
+    public static final double MIN_DYNAMIC_RADIUS = 12.0;
     private static final double RAID_DISTANCE = 64.0;
     private static final double IRON_GOLEM_SEARCH_DISTANCE = 64.0;
     static final double MAX_DYNAMIC_RADIUS = 128.0;
@@ -61,8 +64,7 @@ public class VillageAnalyzer {
             Location home = villager.getMemory(MemoryKey.HOME);
             if (isValidBedLocation(home, villager.getWorld())) {
                 String bedLocation = getBedKey(home);
-                poiLocations.add(home.getWorld().getName() + ":" + home.getBlockX()
-                        + ":" + home.getBlockY() + ":" + home.getBlockZ());
+                poiLocations.add(locationKey(home));
                 bedLocations.add(bedLocation);
             }
 
@@ -80,15 +82,14 @@ public class VillageAnalyzer {
             }
         }
 
-        Location statsCenter = calculateVillageCenter(village, playerLocation);
-        if (statsCenter != null) {
+        Location villageCenter = calculateVillageCenter(village, playerLocation);
+        if (villageCenter != null) {
             double villageRadius = Math.max(BED_SEARCH_FALLBACK_DISTANCE,
-                    calculateVillageRadius(statsCenter, village));
-            scanCachedPhysicalBeds(statsCenter, villageRadius, bedLocations);
+                    calculateVillageRadius(villageCenter, village));
+            scanCachedPhysicalBeds(villageCenter, villageRadius, bedLocations);
         }
 
         int ironGolems = countIronGolems(village);
-        Location villageCenter = calculateVillageCenter(village, playerLocation);
         int distance = playerLocation != null && villageCenter != null
                 ? calculateHorizontalDistance(villageCenter, playerLocation)
                 : 0;
@@ -98,6 +99,16 @@ public class VillageAnalyzer {
                 distance);
         cacheVillageStats(village, result);
         return result;
+    }
+
+    public VillageBorder calculateVillageBorder(Collection<Villager> village, Location reference, double maximumRadius) {
+        Location center = calculateVillageCenter(village, reference);
+        if (center == null) {
+            return null;
+        }
+        double radius = Math.max(MIN_DYNAMIC_RADIUS,
+                calculateVillageRadius(center, village, maximumRadius));
+        return new VillageBorder(center, radius);
     }
 
     public double calculateVillageRadius(Location center, Collection<Villager> village) {
@@ -112,7 +123,7 @@ public class VillageAnalyzer {
             radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.JOB_SITE), center, radiusSquared);
             radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.MEETING_POINT), center, radiusSquared);
         }
-        return Math.min(Math.max(12.0, maximumRadius), Math.sqrt(radiusSquared));
+        return Math.min(Math.max(MIN_DYNAMIC_RADIUS, maximumRadius), Math.sqrt(radiusSquared));
     }
 
     public Collection<Villager> findVillageVillagers(Location location) {
@@ -472,8 +483,7 @@ public class VillageAnalyzer {
         if (poi != null && poi.getWorld() != null
                 && poi.getWorld().equals(center.getWorld())
                 && poi.distanceSquared(center) <= radius * radius) {
-            poiLocations.add(poi.getWorld().getName() + ":" + poi.getBlockX()
-                    + ":" + poi.getBlockY() + ":" + poi.getBlockZ());
+            poiLocations.add(locationKey(poi));
         }
     }
 }

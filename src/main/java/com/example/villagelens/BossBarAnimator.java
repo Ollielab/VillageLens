@@ -63,12 +63,11 @@ public class BossBarAnimator {
         animation.runTaskTimer(plugin, 1L, 1L);
     }
 
-    public BukkitRunnable cancel(UUID playerId) {
+    public void cancel(UUID playerId) {
         BukkitRunnable animation = animations.remove(playerId);
         if (animation != null) {
             animation.cancel();
         }
-        return animation;
     }
 
     public void cancelAll() {

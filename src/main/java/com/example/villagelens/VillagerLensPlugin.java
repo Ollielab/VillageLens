@@ -90,19 +90,19 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
         Collection<Villager> village = analyzer.findVillageVillagers(event.getBlock().getLocation());
         if (village.isEmpty()
-                || !analyzer.isNearVillage(event.getBlock().getLocation(), village, 128.0)) {
+                || !analyzer.isNearVillage(event.getBlock().getLocation(), village,
+                        VillageAnalyzer.VILLAGE_LINK_DISTANCE)) {
             player.sendMessage(org.bukkit.ChatColor.YELLOW + "VillageLens: no nearby village found.");
             return;
         }
 
-        Location center = analyzer.calculateVillageCenter(village, player.getLocation());
-        if (center == null) {
+        VillageAnalyzer.VillageBorder border = analyzer.calculateVillageBorder(
+                village, player.getLocation(), config.villageBorderMaxRadius());
+        if (border == null) {
             return;
         }
-        double radius = Math.max(12.0, analyzer.calculateVillageRadius(
-                center, village, config.villageBorderMaxRadius()));
-        center.setY(event.getBlock().getY() + 1.0);
-        showVillageBorder(player, center, radius);
+        border.center().setY(event.getBlock().getY() + 1.0);
+        showVillageBorder(player, border.center(), border.radius());
     }
 
     private void showVillageBorder(Player player, Location center, double radius) {
@@ -227,14 +227,14 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         Collection<Villager> village = analyzer.findVillageVillagers(location);
         if (village.isEmpty()) {
             Collection<Villager> tracked = tracker.get(playerId);
-            if (tracked != null && analyzer.isNearVillage(location, tracked, config.bossBarDistance())) {
+            if (tracked != null && isPlayerNearVillageBorder(location, tracked)) {
                 village = tracked;
             } else {
                 tracker.remove(playerId);
                 fadeOutBossBar(player);
                 return;
             }
-        } else if (!analyzer.isNearVillage(location, village, config.bossBarDistance())) {
+        } else if (!isPlayerNearVillageBorder(location, village)) {
             tracker.remove(playerId);
             fadeOutBossBar(player);
             return;
@@ -249,6 +249,20 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         }
 
         bossBarManager.show(player, stats);
+    }
+
+    private boolean isPlayerNearVillageBorder(Location playerLocation, Collection<Villager> village) {
+        VillageAnalyzer.VillageBorder border = analyzer.calculateVillageBorder(
+                village, playerLocation, config.villageBorderMaxRadius());
+        if (border == null || border.center().getWorld() == null
+                || playerLocation.getWorld() == null
+                || !border.center().getWorld().equals(playerLocation.getWorld())) {
+            return false;
+        }
+
+        double dx = border.center().getX() - playerLocation.getX();
+        double dz = border.center().getZ() - playerLocation.getZ();
+        return dx * dx + dz * dz <= border.radius() * border.radius();
     }
 
 

@@ -44,19 +44,11 @@ public class VillageBossBarManager {
                 + ChatColor.WHITE + " | Pop: " + stats.totalVillagers() + "/" + stats.validBeds()
                 + " | Jobs: " + stats.employed()
                 + " | Golems: " + stats.ironGolems();
-        if (title.equals(titles.get(playerId))) {
-            if (entering) {
-                bossBar.addPlayer(player);
-                playVillageEnterNoise(player);
-                animateProgress(playerId, bossBar, targetProgress);
-            } else {
-                bossBar.setProgress(targetProgress);
-            }
-            return;
+        if (!title.equals(titles.get(playerId))) {
+            titles.put(playerId, title);
+            bossBar.setTitle(title);
         }
 
-        titles.put(playerId, title);
-        bossBar.setTitle(title);
         if (entering) {
             bossBar.setProgress(0.0);
             bossBar.addPlayer(player);

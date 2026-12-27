@@ -10,7 +10,6 @@ import java.util.UUID;
 
 public class VillageLensConfig {
     private static final long DEFAULT_UPDATE_INTERVAL_TICKS = 20L;
-    private static final double DEFAULT_BOSS_BAR_DISTANCE = 64.0;
     private static final int DEFAULT_VILLAGE_BORDER_DURATION_SECONDS = 60;
     private static final double DEFAULT_VILLAGE_BORDER_AIR_HEIGHT = 7.0;
     private static final double DEFAULT_VILLAGE_BORDER_MAX_RADIUS = 128.0;
@@ -50,10 +49,6 @@ public class VillageLensConfig {
         return plugin.getConfig().getLong("update-interval-ticks", DEFAULT_UPDATE_INTERVAL_TICKS);
     }
 
-    public double bossBarDistance() {
-        return plugin.getConfig().getDouble("boss-bar-distance", DEFAULT_BOSS_BAR_DISTANCE);
-    }
-
     public int villageBorderDurationSeconds() {
         int duration = plugin.getConfig().getInt("village-border-duration-seconds",
                 DEFAULT_VILLAGE_BORDER_DURATION_SECONDS);
@@ -69,7 +64,7 @@ public class VillageLensConfig {
     public double villageBorderMaxRadius() {
         double radius = plugin.getConfig().getDouble("village-border-max-radius",
                 DEFAULT_VILLAGE_BORDER_MAX_RADIUS);
-        return Math.max(12.0, radius);
+        return Math.max(VillageAnalyzer.MIN_DYNAMIC_RADIUS, radius);
     }
 
     private void saveDisabledPlayers() {

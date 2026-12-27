@@ -1,5 +1,4 @@
 update-interval-ticks: 20
-boss-bar-distance: 64.0
 village-border-duration-seconds: 60
 village-border-air-height: 7.0
 village-border-max-radius: 128.0
