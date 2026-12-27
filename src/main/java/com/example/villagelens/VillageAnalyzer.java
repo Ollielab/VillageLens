@@ -32,7 +32,9 @@ public class VillageAnalyzer {
     private record VillageStatsCacheEntry(long expiresAtMillis, VillageStats stats) {}
 
     private static final double BED_SEARCH_FALLBACK_DISTANCE = 48.0;
-    static final double VILLAGE_LINK_DISTANCE = 64.0;
+    static final double VILLAGE_LINK_DISTANCE = 128.0;
+    private static final double RAID_DISTANCE = 64.0;
+    private static final double IRON_GOLEM_SEARCH_DISTANCE = 64.0;
     static final double MAX_DYNAMIC_RADIUS = 64.0;
 
     public VillageStats countVillage(Collection<Villager> village, Location playerLocation) {
@@ -225,7 +227,7 @@ public class VillageAnalyzer {
                     new RaidCacheEntry(now + RAID_CACHE_TTL_MILLIS, List.copyOf(raidLocations)));
         }
 
-        double raidDistanceSquared = VILLAGE_LINK_DISTANCE * VILLAGE_LINK_DISTANCE;
+        double raidDistanceSquared = RAID_DISTANCE * RAID_DISTANCE;
         for (Location raidLocation : raidLocations) {
             if (raidLocation.getWorld() != null
                     && raidLocation.getWorld().equals(world)
@@ -281,7 +283,8 @@ public class VillageAnalyzer {
         Set<UUID> golemIds = new HashSet<>();
         for (Villager villager : village) {
             Collection<Entity> nearby = villager.getWorld().getNearbyEntities(
-                    villager.getLocation(), VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
+                    villager.getLocation(), IRON_GOLEM_SEARCH_DISTANCE, IRON_GOLEM_SEARCH_DISTANCE,
+                    IRON_GOLEM_SEARCH_DISTANCE,
                     entity -> entity instanceof IronGolem
             );
             for (Entity entity : nearby) {
