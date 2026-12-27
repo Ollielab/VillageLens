@@ -19,6 +19,7 @@ public class VillageBossBarManager {
     private final JavaPlugin plugin;
     private final Map<UUID, BossBar> bossBars = new HashMap<>();
     private final Map<UUID, String> titles = new HashMap<>();
+    private final BossBarDetailRotator detailRotator = new BossBarDetailRotator();
     private final Set<UUID> fadingPlayers = new HashSet<>();
     private final BossBarAnimator animator;
 
@@ -39,10 +40,12 @@ public class VillageBossBarManager {
                 : Math.min(1.0, stats.totalVillagers() / (double) stats.validBeds());
         SettlementLevel level = SettlementLevel.forPopulation(stats.totalVillagers());
         bossBar.setColor(level.barColor);
+        long rotationMillis = Math.max(1,
+                plugin.getConfig().getLong("boss-bar-detail-rotation-seconds", 5L)) * 1000L;
+        String detail = detailRotator.next(playerId, stats, rotationMillis);
         String title = ChatColor.WHITE.toString() + level.textColor + level.name
                 + ChatColor.WHITE + " | Pop: " + stats.totalVillagers() + "/" + stats.validBeds()
-                + " | Jobs: " + stats.employed()
-                + " | Golems: " + stats.ironGolems();
+                + " | " + detail;
         if (!title.equals(titles.get(playerId))) {
             titles.put(playerId, title);
             bossBar.setTitle(title);
@@ -76,6 +79,7 @@ public class VillageBossBarManager {
         UUID playerId = player.getUniqueId();
         BossBar bossBar = bossBars.remove(playerId);
         titles.remove(playerId);
+        detailRotator.remove(playerId);
         fadingPlayers.remove(playerId);
         animator.cancel(playerId);
         if (bossBar != null) {
@@ -90,6 +94,7 @@ public class VillageBossBarManager {
         animator.cancelAll();
         bossBars.clear();
         titles.clear();
+        detailRotator.clear();
         fadingPlayers.clear();
     }
 

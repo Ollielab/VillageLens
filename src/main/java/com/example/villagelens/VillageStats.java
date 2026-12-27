@@ -7,5 +7,8 @@ public record VillageStats(
         int poiCount,
         int ironGolems,
         int centerX,
-        int centerZ
+        int centerZ,
+        int adultVillagers,
+        int willingVillagers,
+        VillageGrowthState growthState
 ) {}

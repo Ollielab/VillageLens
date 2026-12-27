@@ -27,6 +27,7 @@ public class VillageAnalyzer {
     private final Map<String, Set<String>> chunkBedIndex = new HashMap<>();
     private final Map<String, RaidCacheEntry> raidCache = new HashMap<>();
     private final Map<String, VillageStatsCacheEntry> villageStatsCache = new HashMap<>();
+    private final VillageGrowthAnalyzer growthAnalyzer = new VillageGrowthAnalyzer();
 
     private record RaidCacheEntry(long expiresAtMillis, List<Location> raidLocations) {}
     private record VillageStatsCacheEntry(long expiresAtMillis, VillageStats stats) {}
@@ -42,15 +43,14 @@ public class VillageAnalyzer {
 
     public VillageStats countVillage(Collection<Villager> village, Location playerLocation) {
         if (village == null || village.isEmpty()) {
-            return new VillageStats(0, 0, 0, 0, 0, 0, 0);
+            return new VillageStats(0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    VillageGrowthState.NEEDING_FOOD);
         }
 
         if (playerLocation != null && playerLocation.getWorld() != null) {
             VillageStats cached = getCachedVillageStats(village);
             if (cached != null) {
-                return new VillageStats(cached.totalVillagers(), cached.employed(),
-                        cached.validBeds(), cached.poiCount(), cached.ironGolems(),
-                        cached.centerX(), cached.centerZ());
+                return cached;
             }
         }
         int employed = 0;
@@ -77,6 +77,7 @@ public class VillageAnalyzer {
             if (hasProfession || hasJobMemory) {
                 employed++;
             }
+
         }
 
         Location villageCenter = calculateVillageCenter(village, playerLocation);
@@ -87,9 +88,16 @@ public class VillageAnalyzer {
         }
 
         int ironGolems = countIronGolems(village);
+        String populationKey = villageCenter != null && villageCenter.getWorld() != null
+                ? villageCenter.getWorld().getName() + ":" + villageCenter.getBlockX() + ":" + villageCenter.getBlockZ()
+                : "unknown";
+        VillageGrowthAnalyzer.Analysis growth = growthAnalyzer.analyze(
+                village, populationKey, bedLocations.size());
+
         VillageStats result = new VillageStats(village.size(), employed, bedLocations.size(), poiLocations.size(), ironGolems,
                 villageCenter != null ? villageCenter.getBlockX() : 0,
-                villageCenter != null ? villageCenter.getBlockZ() : 0);
+                villageCenter != null ? villageCenter.getBlockZ() : 0,
+                growth.adultVillagers(), growth.willingVillagers(), growth.state());
         cacheVillageStats(village, result);
         return result;
     }
@@ -326,6 +334,7 @@ public class VillageAnalyzer {
     public void invalidateBedCache() {
         chunkBedIndex.clear();
         villageStatsCache.clear();
+        growthAnalyzer.clear();
     }
 
     private void scanCachedPhysicalBeds(Location center, double radius, Set<String> bedLocations) {
