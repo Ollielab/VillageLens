@@ -7,7 +7,6 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,17 +16,15 @@ import java.util.UUID;
 
 public class VillageBossBarManager {
 
-    private static final int FADE_TICKS = 20;
-    private static final int EMPTY_HOLD_TICKS = 3;
-
     private final JavaPlugin plugin;
     private final Map<UUID, BossBar> bossBars = new HashMap<>();
     private final Map<UUID, String> titles = new HashMap<>();
-    private final Map<UUID, BukkitRunnable> progressAnimations = new HashMap<>();
     private final Set<UUID> fadingPlayers = new HashSet<>();
+    private final BossBarAnimator animator;
 
     public VillageBossBarManager(JavaPlugin plugin) {
         this.plugin = plugin;
+        this.animator = new BossBarAnimator(plugin);
     }
 
     public void show(Player player, VillageStats stats) {
@@ -35,10 +32,7 @@ public class VillageBossBarManager {
             id -> plugin.getServer().createBossBar("", BarColor.WHITE, BarStyle.SEGMENTED_12));
         UUID playerId = player.getUniqueId();
         fadingPlayers.remove(playerId);
-        BukkitRunnable previousAnimation = progressAnimations.remove(playerId);
-        if (previousAnimation != null) {
-            previousAnimation.cancel();
-        }
+        animator.cancel(playerId);
         boolean entering = !bossBar.getPlayers().contains(player);
         double targetProgress = stats.validBeds() == 0
                 ? 0.0
@@ -87,32 +81,7 @@ public class VillageBossBarManager {
             return;
         }
 
-        BukkitRunnable previousAnimation = progressAnimations.remove(playerId);
-        if (previousAnimation != null) {
-            previousAnimation.cancel();
-        }
-
-        double startingProgress = bossBar.getProgress();
-        if (startingProgress <= 0.0) {
-            remove(player);
-            return;
-        }
-
-        BukkitRunnable animation = new BukkitRunnable() {
-            private int elapsedTicks;
-
-            @Override
-            public void run() {
-                elapsedTicks++;
-                bossBar.setProgress(startingProgress
-                        * (1.0 - Math.min(1.0, elapsedTicks / (double) FADE_TICKS)));
-                if (elapsedTicks >= FADE_TICKS + EMPTY_HOLD_TICKS) {
-                    remove(player);
-                }
-            }
-        };
-        progressAnimations.put(playerId, animation);
-        animation.runTaskTimer(plugin, 1L, 1L);
+        animator.fadeOut(playerId, bossBar, () -> remove(player));
     }
 
     public void remove(Player player) {
@@ -120,10 +89,7 @@ public class VillageBossBarManager {
         BossBar bossBar = bossBars.remove(playerId);
         titles.remove(playerId);
         fadingPlayers.remove(playerId);
-        BukkitRunnable animation = progressAnimations.remove(playerId);
-        if (animation != null) {
-            animation.cancel();
-        }
+        animator.cancel(playerId);
         if (bossBar != null) {
             bossBar.removeAll();
         }
@@ -133,36 +99,14 @@ public class VillageBossBarManager {
         for (BossBar bossBar : bossBars.values()) {
             bossBar.removeAll();
         }
-        for (BukkitRunnable animation : progressAnimations.values()) {
-            animation.cancel();
-        }
+        animator.cancelAll();
         bossBars.clear();
         titles.clear();
-        progressAnimations.clear();
         fadingPlayers.clear();
     }
 
     private void animateProgress(UUID playerId, BossBar bossBar, double targetProgress) {
-        BukkitRunnable previousAnimation = progressAnimations.remove(playerId);
-        if (previousAnimation != null) {
-            previousAnimation.cancel();
-        }
-
-        BukkitRunnable animation = new BukkitRunnable() {
-            private int elapsedTicks;
-
-            @Override
-            public void run() {
-                elapsedTicks++;
-                bossBar.setProgress(targetProgress * Math.min(1.0, elapsedTicks / 20.0));
-                if (elapsedTicks >= 20) {
-                    progressAnimations.remove(playerId);
-                    cancel();
-                }
-            }
-        };
-        progressAnimations.put(playerId, animation);
-        animation.runTaskTimer(plugin, 1L, 1L);
+        animator.animateProgress(playerId, bossBar, targetProgress, 20);
     }
 
     private void playVillageEnterNoise(Player player) {

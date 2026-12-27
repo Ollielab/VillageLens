@@ -1,9 +1,6 @@
 package com.example.villagelens;
 
-import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
@@ -16,64 +13,37 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Collection;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.ArrayList;
-import java.util.List;
 
 public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
-    private static final long UPDATE_INTERVAL_TICKS = 40L;
-    private static final double BOSS_BAR_DISTANCE = 64.0;
-
     private BukkitTask updateTask;
-    private final Set<UUID> disabledPlayers = new HashSet<>();
     private final VillageAnalyzer analyzer = new VillageAnalyzer();
-    private final Map<UUID, Collection<Villager>> trackedVillages = new HashMap<>();
+    private final VillageTracker tracker = new VillageTracker();
+    private VillageLensConfig config;
     private VillageBossBarManager bossBarManager;
 
     @Override
     public void onEnable() {
+        config = new VillageLensConfig(this);
+        config.load();
         bossBarManager = new VillageBossBarManager(this);
-        for (String playerId : getConfig().getStringList("disabled-players")) {
-            try {
-                disabledPlayers.add(UUID.fromString(playerId));
-            } catch (IllegalArgumentException exception) {
-                getLogger().warning("Ignoring invalid player UUID in disabled-players: " + playerId);
-            }
-        }
         getServer().getPluginManager().registerEvents(this, this);
 
         PluginCommand villageLensCommand = getCommand("villagelens");
         if (villageLensCommand != null) {
-            villageLensCommand.setExecutor(this);
-            villageLensCommand.setTabCompleter(this);
+            VillageLensCommand command = new VillageLensCommand(config, this::refreshAllPlayers);
+            villageLensCommand.setExecutor(command);
+            villageLensCommand.setTabCompleter(command);
         }
 
         updateTask = getServer().getScheduler().runTaskTimer(this, () -> {
             for (Player player : getServer().getOnlinePlayers()) {
                 updateBossBar(player);
             }
-        }, 20L, UPDATE_INTERVAL_TICKS);
+        }, 20L, config.updateIntervalTicks());
 
         getLogger().info("VillageLens enabled!");
-    }
-
-    @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1) {
-            List<String> suggestions = new ArrayList<>();
-            suggestions.add("enable");
-            suggestions.add("disable");
-
-            String input = args[0].toLowerCase();
-            suggestions.removeIf(suggestion -> !suggestion.toLowerCase().startsWith(input));
-            return suggestions;
-        }
-        return List.of();
     }
 
     @EventHandler
@@ -89,7 +59,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
-        trackedVillages.remove(player.getUniqueId());
+        tracker.remove(player.getUniqueId());
         bossBarManager.remove(player);
 
         getServer().getScheduler().runTaskLater(this, () -> {
@@ -102,7 +72,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
-        trackedVillages.remove(playerId);
+        tracker.remove(playerId);
         bossBarManager.remove(event.getPlayer());
     }
 
@@ -114,78 +84,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         }
 
         bossBarManager.removeAll();
-        trackedVillages.clear();
-
-        saveDisabledPlayers();
-    }
-
-    private void saveDisabledPlayers() {
-        List<String> playerIds = new ArrayList<>();
-        for (UUID playerId : disabledPlayers) {
-            playerIds.add(playerId.toString());
-        }
-        getConfig().set("disabled-players", playerIds);
-        saveConfig();
-    }
-
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage(ChatColor.RED + "This command can only be run by a player.");
-            return true;
-        }
-
-        UUID playerId = player.getUniqueId();
-        if (args.length > 0) {
-            if (args[0].equalsIgnoreCase("enable")) {
-                disabledPlayers.remove(playerId);
-                saveDisabledPlayers();
-                player.sendMessage(ChatColor.GREEN + "VillageLens has been enabled for you.");
-                updateBossBar(player);
-                return true;
-            }
-
-            if (args[0].equalsIgnoreCase("disable")) {
-                disabledPlayers.add(playerId);
-                removeBossBar(player);
-                saveDisabledPlayers();
-                player.sendMessage(ChatColor.YELLOW + "VillageLens has been disabled for you.");
-                return true;
-            }
-
-            player.sendMessage(ChatColor.RED + "Usage: /villagelens [enable|disable]");
-            return true;
-        }
-
-        if (disabledPlayers.contains(playerId)) {
-            player.sendMessage(ChatColor.RED + "VillageLens is disabled. Use /villagelens enable to enable it.");
-            return true;
-        }
-
-        if (analyzer.isRaidActive(player.getLocation())) {
-            removeBossBar(player);
-            player.sendMessage(ChatColor.YELLOW + "VillageLens is hidden during an active raid.");
-            return true;
-        }
-
-        Collection<Villager> village = analyzer.findVillageVillagers(player.getLocation());
-        if (village.isEmpty()) {
-            removeBossBar(player);
-            player.sendMessage(ChatColor.YELLOW + "You must be near a village to view VillageLens.");
-            return true;
-        }
-
-        VillageStats stats = analyzer.countVillage(village);
-
-        if (stats.totalVillagers() == 0 && stats.poiCount() == 0) {
-            removeBossBar(player);
-            player.sendMessage(ChatColor.YELLOW + "No village POIs or villagers found.");
-            return true;
-        }
-
-        bossBarManager.show(player, stats);
-
-        return true;
+        tracker.clear();
     }
 
     public VillageStats countVillageVillagers(Location center, double radius) {
@@ -197,10 +96,16 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
 
 
+    private void refreshAllPlayers() {
+        for (Player player : getServer().getOnlinePlayers()) {
+            updateBossBar(player);
+        }
+    }
+
     private void updateBossBar(Player player) {
         Location location = player.getLocation();
 
-        if (disabledPlayers.contains(player.getUniqueId()) || analyzer.isRaidActive(location)) {
+        if (config.isDisabled(player.getUniqueId()) || analyzer.isRaidActive(location)) {
             removeBossBar(player);
             return;
         }
@@ -208,20 +113,20 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         UUID playerId = player.getUniqueId();
         Collection<Villager> village = analyzer.findVillageVillagers(location);
         if (village.isEmpty()) {
-            Collection<Villager> tracked = trackedVillages.get(playerId);
-            if (tracked != null && analyzer.isNearVillage(location, tracked, BOSS_BAR_DISTANCE)) {
+            Collection<Villager> tracked = tracker.get(playerId);
+            if (tracked != null && analyzer.isNearVillage(location, tracked, config.bossBarDistance())) {
                 village = tracked;
             } else {
-                trackedVillages.remove(playerId);
+                tracker.remove(playerId);
                 fadeOutBossBar(player);
                 return;
             }
-        } else if (!analyzer.isNearVillage(location, village, BOSS_BAR_DISTANCE)) {
-            trackedVillages.remove(playerId);
+        } else if (!analyzer.isNearVillage(location, village, config.bossBarDistance())) {
+            tracker.remove(playerId);
             fadeOutBossBar(player);
             return;
         } else {
-            trackedVillages.put(playerId, village);
+            tracker.track(playerId, village);
         }
 
         VillageStats stats = analyzer.countVillage(village);
@@ -236,7 +141,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     private void removeBossBar(Player player) {
         bossBarManager.remove(player);
-        trackedVillages.remove(player.getUniqueId());
+        tracker.remove(player.getUniqueId());
     }
 
     private void fadeOutBossBar(Player player) {
