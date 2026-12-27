@@ -1,11 +1,13 @@
 package com.example.villagelens;
 
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BellRingEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -69,6 +71,74 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
                 updateBossBar(player);
             }
         }, 1L);
+    }
+
+    @EventHandler
+    public void onBellRing(BellRingEvent event) {
+        if (!(event.getEntity() instanceof Player player)) {
+            return;
+        }
+
+        if (config.isDisabled(player.getUniqueId())) {
+            return;
+        }
+
+        Collection<Villager> village = analyzer.findVillageVillagers(event.getBlock().getLocation());
+        if (village.isEmpty()
+                || !analyzer.isNearVillage(event.getBlock().getLocation(), village, 128.0)) {
+            player.sendMessage(org.bukkit.ChatColor.YELLOW + "VillageLens: no nearby village found.");
+            return;
+        }
+
+        Location center = analyzer.calculateVillageCenter(village, player.getLocation());
+        if (center == null) {
+            return;
+        }
+        double radius = Math.max(12.0, analyzer.calculateVillageRadius(
+                center, village, config.villageBorderMaxRadius()));
+        center.setY(event.getBlock().getY() + 1.0);
+        showVillageBorder(player, center, radius);
+    }
+
+    private void showVillageBorder(Player player, Location center, double radius) {
+        final int borderDurationTicks = config.villageBorderDurationSeconds() * 20;
+        final double airHeight = config.villageBorderAirHeight();
+        World world = center.getWorld();
+        if (world == null) {
+            return;
+        }
+
+        org.bukkit.Particle.DustOptions gold = new org.bukkit.Particle.DustOptions(
+                org.bukkit.Color.fromRGB(255, 180, 45), 1.8F);
+
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int elapsedTicks;
+
+            @Override
+            public void run() {
+                elapsedTicks += 5;
+                int points = Math.max(48, (int) Math.ceil(2.0 * Math.PI * radius / 1.25));
+
+                for (int index = 0; index < points; index++) {
+                    double angle = 2.0 * Math.PI * index / points;
+                    double x = center.getX() + radius * Math.cos(angle);
+                    double z = center.getZ() + radius * Math.sin(angle);
+
+                    int groundY = world.getHighestBlockYAt((int) Math.floor(x), (int) Math.floor(z));
+                    player.spawnParticle(org.bukkit.Particle.REDSTONE,
+                            new Location(world, x, groundY + 1.15, z),
+                            3, 0.10, 0.10, 0.10, 0.0, gold);
+                    player.spawnParticle(org.bukkit.Particle.END_ROD,
+                            new Location(world, x, groundY + airHeight, z),
+                            2, 0.05, 0.05, 0.05, 0.0);
+                }
+
+
+                if (elapsedTicks >= borderDurationTicks) {
+                    cancel();
+                }
+            }
+        }.runTaskTimer(this, 0L, 5L);
     }
 
     @EventHandler

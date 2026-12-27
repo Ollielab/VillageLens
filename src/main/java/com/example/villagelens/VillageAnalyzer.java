@@ -35,7 +35,7 @@ public class VillageAnalyzer {
     static final double VILLAGE_LINK_DISTANCE = 128.0;
     private static final double RAID_DISTANCE = 64.0;
     private static final double IRON_GOLEM_SEARCH_DISTANCE = 64.0;
-    static final double MAX_DYNAMIC_RADIUS = 64.0;
+    static final double MAX_DYNAMIC_RADIUS = 128.0;
 
     public VillageStats countVillage(Collection<Villager> village, Location playerLocation) {
         if (village == null || village.isEmpty()) {
@@ -100,7 +100,11 @@ public class VillageAnalyzer {
         return result;
     }
 
-    private double calculateVillageRadius(Location center, Collection<Villager> village) {
+    public double calculateVillageRadius(Location center, Collection<Villager> village) {
+        return calculateVillageRadius(center, village, MAX_DYNAMIC_RADIUS);
+    }
+
+    public double calculateVillageRadius(Location center, Collection<Villager> village, double maximumRadius) {
         double radiusSquared = 0.0;
         for (Villager villager : village) {
             radiusSquared = Math.max(radiusSquared, villager.getLocation().distanceSquared(center));
@@ -108,7 +112,7 @@ public class VillageAnalyzer {
             radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.JOB_SITE), center, radiusSquared);
             radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.MEETING_POINT), center, radiusSquared);
         }
-        return Math.min(MAX_DYNAMIC_RADIUS, Math.sqrt(radiusSquared));
+        return Math.min(Math.max(12.0, maximumRadius), Math.sqrt(radiusSquared));
     }
 
     public Collection<Villager> findVillageVillagers(Location location) {
@@ -238,7 +242,7 @@ public class VillageAnalyzer {
         return false;
     }
 
-    private Location calculateVillageCenter(Collection<Villager> village, Location reference) {
+    public Location calculateVillageCenter(Collection<Villager> village, Location reference) {
         if (village == null || village.isEmpty()) {
             return null;
         }
