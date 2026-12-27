@@ -26,13 +26,11 @@ import java.util.List;
 public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     private static final long UPDATE_INTERVAL_TICKS = 40L;
-    private static final long DISTANCE_CHECK_INTERVAL_TICKS = 10L;
     private static final double BOSS_BAR_DISTANCE = 64.0;
 
     private BukkitTask updateTask;
     private final Set<UUID> disabledPlayers = new HashSet<>();
     private final VillageAnalyzer analyzer = new VillageAnalyzer();
-    private final Map<UUID, Location> lastAnalyzedLocations = new HashMap<>();
     private final Map<UUID, Collection<Villager>> trackedVillages = new HashMap<>();
     private VillageBossBarManager bossBarManager;
 
@@ -59,18 +57,6 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
                 updateBossBar(player);
             }
         }, 20L, UPDATE_INTERVAL_TICKS);
-
-        getServer().getScheduler().runTaskTimer(this, () -> {
-            for (Player player : getServer().getOnlinePlayers()) {
-                if (bossBarManager.hasBossBar(player)) {
-                    Collection<Villager> village = analyzer.findVillageVillagers(player.getLocation());
-                    if (village.isEmpty()
-                            || !analyzer.isNearVillage(player.getLocation(), village, BOSS_BAR_DISTANCE)) {
-                        fadeOutBossBar(player);
-                    }
-                }
-            }
-        }, 20L, DISTANCE_CHECK_INTERVAL_TICKS);
 
         getLogger().info("VillageLens enabled!");
     }
@@ -102,7 +88,6 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
-        lastAnalyzedLocations.remove(playerId);
         trackedVillages.remove(playerId);
         bossBarManager.remove(event.getPlayer());
     }
@@ -115,7 +100,6 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         }
 
         bossBarManager.removeAll();
-        lastAnalyzedLocations.clear();
         trackedVillages.clear();
 
         saveDisabledPlayers();
@@ -238,13 +222,11 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     private void removeBossBar(Player player) {
         bossBarManager.remove(player);
-        lastAnalyzedLocations.remove(player.getUniqueId());
         trackedVillages.remove(player.getUniqueId());
     }
 
     private void fadeOutBossBar(Player player) {
         bossBarManager.fadeOut(player);
-        lastAnalyzedLocations.remove(player.getUniqueId());
     }
 
 }
