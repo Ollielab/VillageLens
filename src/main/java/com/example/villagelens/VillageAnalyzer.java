@@ -52,10 +52,8 @@ public class VillageAnalyzer {
             total++;
 
             Location home = villager.getMemory(MemoryKey.HOME);
-            if (home != null && home.getWorld() != null && home.getWorld().equals(center.getWorld())
-                    && home.distanceSquared(center) <= radius * radius
-                    && (home.getBlock().getType().name().endsWith("_BED")
-                    || home.getBlock().getType().name().equals("BED"))) {
+            if (isValidBedLocation(home, center.getWorld())
+                    && home.distanceSquared(center) <= radius * radius) {
                 withHome++;
                 String bedLocation = home.getWorld().getName() + ":" + home.getBlockX()
                         + ":" + home.getBlockY() + ":" + home.getBlockZ();
@@ -87,9 +85,7 @@ public class VillageAnalyzer {
 
         for (Villager villager : village) {
             Location home = villager.getMemory(MemoryKey.HOME);
-            if (home != null && home.getWorld() != null
-                    && (home.getBlock().getType().name().endsWith("_BED")
-                    || home.getBlock().getType().name().equals("BED"))) {
+            if (isValidBedLocation(home, villager.getWorld())) {
                 withHome++;
                 String bedLocation = home.getWorld().getName() + ":" + home.getBlockX()
                         + ":" + home.getBlockY() + ":" + home.getBlockZ();
@@ -177,9 +173,7 @@ public class VillageAnalyzer {
                 }
 
                 Location home = villager.getMemory(MemoryKey.HOME);
-                boolean hasValidBed = home != null && home.getWorld() != null
-                        && home.getWorld().equals(location.getWorld())
-                        && home.getBlock().getType().name().endsWith("_BED");
+                boolean hasValidBed = isValidBedLocation(home, location.getWorld());
 
                 if (hasValidBed) {
                     if (home.distanceSquared(currentHome) <= linkDistanceSquared
@@ -236,6 +230,16 @@ public class VillageAnalyzer {
         return false;
     }
 
+    private boolean isValidBedLocation(Location location, org.bukkit.World world) {
+        if (location == null || location.getWorld() == null || world == null
+                || !location.getWorld().equals(world)) {
+            return false;
+        }
+
+        String typeName = location.getBlock().getType().name();
+        return typeName.endsWith("_BED") || typeName.equals("BED");
+    }
+
     private void scanPhysicalBeds(Location center, double radius, Set<String> bedLocations) {
         if (center.getWorld() == null) {
             return;
@@ -249,9 +253,17 @@ public class VillageAnalyzer {
 
         int minY = Math.max(world.getMinHeight(), centerY - blockRadius);
         int maxY = Math.min(world.getMaxHeight() - 1, centerY + blockRadius);
+        double radiusSquared = radius * radius;
         for (int x = centerX - blockRadius; x <= centerX + blockRadius; x++) {
+            int dx = x - centerX;
             for (int z = centerZ - blockRadius; z <= centerZ + blockRadius; z++) {
+                int dz = z - centerZ;
                 for (int y = minY; y <= maxY; y++) {
+                    int dy = y - centerY;
+                    if (dx * dx + dy * dy + dz * dz > radiusSquared) {
+                        continue;
+                    }
+
                     Block block = world.getBlockAt(x, y, z);
                     if (!(block.getBlockData() instanceof Bed bed)) {
                         continue;
@@ -279,9 +291,12 @@ public class VillageAnalyzer {
                         }
                     }
 
-                    int bedX = Math.min(x, otherX);
-                    int bedZ = Math.min(z, otherZ);
-                    bedLocations.add(world.getName() + ":BED:" + bedX + ":" + y + ":" + bedZ);
+                    int minX = Math.min(x, otherX);
+                    int maxX = Math.max(x, otherX);
+                    int minZ = Math.min(z, otherZ);
+                    int maxZ = Math.max(z, otherZ);
+                    bedLocations.add(world.getName() + ":BED:" + minX + ":" + y
+                            + ":" + minZ + ":" + maxX + ":" + maxZ);
                 }
             }
         }
