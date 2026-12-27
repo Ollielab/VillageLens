@@ -4,11 +4,13 @@ public record VillageStats(
         int totalVillagers,
         int employed,
         int validBeds,
-        int poiCount,
         int ironGolems,
-        int centerX,
-        int centerZ,
-        int adultVillagers,
-        int willingVillagers,
-        VillageGrowthState growthState
-) {}
+        GrowthState growthState
+) {
+    public enum GrowthState {
+        GROWING,
+        BREEDING,
+        NEEDING_FOOD,
+        AT_CAPACITY
+    }
+}

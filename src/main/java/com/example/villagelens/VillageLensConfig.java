@@ -10,6 +10,7 @@ import java.util.UUID;
 
 public class VillageLensConfig {
     private static final long DEFAULT_UPDATE_INTERVAL_TICKS = 20L;
+    private static final long DEFAULT_BOSS_BAR_DETAIL_ROTATION_SECONDS = 5L;
     private static final int DEFAULT_VILLAGE_BORDER_DURATION_SECONDS = 60;
     private static final double DEFAULT_VILLAGE_BORDER_AIR_HEIGHT = 7.0;
     private static final double DEFAULT_VILLAGE_BORDER_MAX_RADIUS = 128.0;
@@ -46,7 +47,14 @@ public class VillageLensConfig {
     }
 
     public long updateIntervalTicks() {
-        return plugin.getConfig().getLong("update-interval-ticks", DEFAULT_UPDATE_INTERVAL_TICKS);
+        return Math.max(1L,
+                plugin.getConfig().getLong("update-interval-ticks", DEFAULT_UPDATE_INTERVAL_TICKS));
+    }
+
+    public long bossBarDetailRotationSeconds() {
+        return Math.max(1L,
+                plugin.getConfig().getLong("boss-bar-detail-rotation-seconds",
+                        DEFAULT_BOSS_BAR_DETAIL_ROTATION_SECONDS));
     }
 
     public int villageBorderDurationSeconds() {

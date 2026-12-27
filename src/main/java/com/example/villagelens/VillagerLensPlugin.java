@@ -1,7 +1,6 @@
 package com.example.villagelens;
 
 import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
@@ -14,7 +13,6 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Collection;
@@ -27,17 +25,18 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     private static final long PLAYER_JOIN_UPDATE_DELAY_TICKS = 40L;
 
     private BukkitTask updateTask;
-    private final Map<UUID, BukkitRunnable> villageBorderTasks = new HashMap<>();
     private final VillageAnalyzer analyzer = new VillageAnalyzer();
-    private final VillageTracker tracker = new VillageTracker();
+    private final Map<UUID, Collection<Villager>> trackedVillages = new HashMap<>();
     private VillageLensConfig config;
     private VillageBossBarManager bossBarManager;
+    private VillageBorderManager borderManager;
 
     @Override
     public void onEnable() {
         config = new VillageLensConfig(this);
         config.load();
-        bossBarManager = new VillageBossBarManager(this);
+        bossBarManager = new VillageBossBarManager(this, config);
+        borderManager = new VillageBorderManager(this, config);
         getServer().getPluginManager().registerEvents(this, this);
 
         PluginCommand villageLensCommand = getCommand("villagelens");
@@ -67,8 +66,8 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
-        cancelVillageBorder(player.getUniqueId());
-        tracker.remove(player.getUniqueId());
+        borderManager.cancel(player.getUniqueId());
+        trackedVillages.remove(player.getUniqueId());
         bossBarManager.remove(player);
 
         getServer().getScheduler().runTaskLater(this, () -> {
@@ -102,67 +101,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             return;
         }
         border.center().setY(event.getBlock().getY() + 1.0);
-        showVillageBorder(player, border.center(), border.radius());
-    }
-
-    private void showVillageBorder(Player player, Location center, double radius) {
-        UUID playerId = player.getUniqueId();
-        cancelVillageBorder(playerId);
-
-        final int borderDurationTicks = config.villageBorderDurationSeconds() * 20;
-        final double airHeight = config.villageBorderAirHeight();
-        World world = center.getWorld();
-        if (world == null) {
-            return;
-        }
-
-        org.bukkit.Particle.DustOptions gold = new org.bukkit.Particle.DustOptions(
-                org.bukkit.Color.fromRGB(255, 180, 45), 1.8F);
-
-        BukkitRunnable borderTask = new BukkitRunnable() {
-            private int elapsedTicks;
-
-            @Override
-            public void run() {
-                if (!player.isOnline() || player.getWorld() != world || config.isDisabled(playerId)) {
-                    cancel();
-                    villageBorderTasks.remove(playerId, this);
-                    return;
-                }
-
-                elapsedTicks += 5;
-                if (elapsedTicks >= borderDurationTicks) {
-                    cancel();
-                    villageBorderTasks.remove(playerId, this);
-                    return;
-                }
-
-                int points = Math.max(48, (int) Math.ceil(2.0 * Math.PI * radius / 1.25));
-
-                for (int index = 0; index < points; index++) {
-                    double angle = 2.0 * Math.PI * index / points;
-                    double x = center.getX() + radius * Math.cos(angle);
-                    double z = center.getZ() + radius * Math.sin(angle);
-
-                    int groundY = world.getHighestBlockYAt((int) Math.floor(x), (int) Math.floor(z));
-                    player.spawnParticle(org.bukkit.Particle.REDSTONE,
-                            new Location(world, x, groundY + 1.15, z),
-                            3, 0.10, 0.10, 0.10, 0.0, gold);
-                    player.spawnParticle(org.bukkit.Particle.END_ROD,
-                            new Location(world, x, groundY + airHeight, z),
-                            2, 0.05, 0.05, 0.05, 0.0);
-                }
-            }
-        };
-        villageBorderTasks.put(playerId, borderTask);
-        borderTask.runTaskTimer(this, 0L, 5L);
-    }
-
-    private void cancelVillageBorder(UUID playerId) {
-        BukkitRunnable borderTask = villageBorderTasks.remove(playerId);
-        if (borderTask != null) {
-            borderTask.cancel();
-        }
+        borderManager.show(player, border.center(), border.radius());
     }
 
     @EventHandler
@@ -182,8 +121,8 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
-        cancelVillageBorder(playerId);
-        tracker.remove(playerId);
+        borderManager.cancel(playerId);
+        trackedVillages.remove(playerId);
         bossBarManager.remove(event.getPlayer());
     }
 
@@ -194,13 +133,10 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             updateTask = null;
         }
 
-        for (BukkitRunnable borderTask : villageBorderTasks.values()) {
-            borderTask.cancel();
-        }
-        villageBorderTasks.clear();
+        borderManager.clear();
 
         bossBarManager.removeAll();
-        tracker.clear();
+        trackedVillages.clear();
     }
 
 
@@ -214,7 +150,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         Location location = player.getLocation();
 
         if (config.isDisabled(player.getUniqueId())) {
-            cancelVillageBorder(player.getUniqueId());
+            borderManager.cancel(player.getUniqueId());
             removeBossBar(player);
             return;
         }
@@ -226,24 +162,24 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         UUID playerId = player.getUniqueId();
         Collection<Villager> village = analyzer.findVillageVillagers(location);
         if (village.isEmpty()) {
-            Collection<Villager> tracked = tracker.get(playerId);
+            Collection<Villager> tracked = trackedVillages.get(playerId);
             if (tracked != null && isPlayerNearVillageBorder(location, tracked)) {
                 village = tracked;
             } else {
-                tracker.remove(playerId);
+                trackedVillages.remove(playerId);
                 fadeOutBossBar(player);
                 return;
             }
         } else if (!isPlayerNearVillageBorder(location, village)) {
-            tracker.remove(playerId);
+            trackedVillages.remove(playerId);
             fadeOutBossBar(player);
             return;
         } else {
-            tracker.track(playerId, village);
+            trackedVillages.put(playerId, village);
         }
 
         VillageStats stats = analyzer.countVillage(village, location);
-        if (stats.totalVillagers() == 0 && stats.poiCount() == 0) {
+        if (stats.totalVillagers() == 0) {
             fadeOutBossBar(player);
             return;
         }
@@ -268,7 +204,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     private void removeBossBar(Player player) {
         bossBarManager.remove(player);
-        tracker.remove(player.getUniqueId());
+        trackedVillages.remove(player.getUniqueId());
     }
 
     private void fadeOutBossBar(Player player) {

@@ -7,50 +7,75 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 public class VillageBossBarManager {
 
     private final JavaPlugin plugin;
-    private final Map<UUID, BossBar> bossBars = new HashMap<>();
-    private final Map<UUID, String> titles = new HashMap<>();
-    private final BossBarDetailRotator detailRotator = new BossBarDetailRotator();
-    private final Set<UUID> fadingPlayers = new HashSet<>();
-    private final BossBarAnimator animator;
+    private final VillageLensConfig config;
+    private final Map<UUID, PlayerState> players = new HashMap<>();
 
-    public VillageBossBarManager(JavaPlugin plugin) {
+    private record PlayerState(
+            BossBar bossBar,
+            String title,
+            int detailPage,
+            long detailPageEnd,
+            boolean fading,
+            BukkitRunnable animation
+    ) {
+        PlayerState withAnimation(BukkitRunnable animation) {
+            return new PlayerState(bossBar, title, detailPage, detailPageEnd, fading, animation);
+        }
+
+        PlayerState withTitle(String title) {
+            return new PlayerState(bossBar, title, detailPage, detailPageEnd, fading, animation);
+        }
+
+        PlayerState withDetail(int detailPage, long detailPageEnd) {
+            return new PlayerState(bossBar, title, detailPage, detailPageEnd, fading, animation);
+        }
+
+        PlayerState withFading(boolean fading) {
+            return new PlayerState(bossBar, title, detailPage, detailPageEnd, fading, animation);
+        }
+    }
+
+    public VillageBossBarManager(JavaPlugin plugin, VillageLensConfig config) {
         this.plugin = plugin;
-        this.animator = new BossBarAnimator(plugin);
+        this.config = config;
     }
 
     public void show(Player player, VillageStats stats) {
-        BossBar bossBar = bossBars.computeIfAbsent(player.getUniqueId(),
-            id -> plugin.getServer().createBossBar("", BarColor.WHITE, BarStyle.SEGMENTED_12));
         UUID playerId = player.getUniqueId();
-        fadingPlayers.remove(playerId);
-        animator.cancel(playerId);
+        PlayerState state = players.computeIfAbsent(playerId,
+            id -> new PlayerState(
+                    plugin.getServer().createBossBar("", BarColor.WHITE, BarStyle.SEGMENTED_12),
+                    null, 0, 0L, false, null));
+        state = state.withFading(false);
+        state = cancelAnimation(playerId, state);
+        BossBar bossBar = state.bossBar();
         boolean entering = !bossBar.getPlayers().contains(player);
         double targetProgress = stats.validBeds() == 0
                 ? 0.0
                 : Math.min(1.0, stats.totalVillagers() / (double) stats.validBeds());
         SettlementLevel level = SettlementLevel.forPopulation(stats.totalVillagers());
         bossBar.setColor(level.barColor);
-        long rotationMillis = Math.max(1,
-                plugin.getConfig().getLong("boss-bar-detail-rotation-seconds", 5L)) * 1000L;
-        String detail = detailRotator.next(playerId, stats, rotationMillis);
+        long rotationMillis = config.bossBarDetailRotationSeconds() * 1000L;
+        String detail = nextDetail(playerId, stats, rotationMillis);
+        state = players.getOrDefault(playerId, state);
         String title = ChatColor.WHITE.toString() + level.textColor + level.name
                 + ChatColor.WHITE + " | Pop: " + stats.totalVillagers() + "/" + stats.validBeds()
                 + " | " + detail;
-        if (!title.equals(titles.get(playerId))) {
-            titles.put(playerId, title);
+        if (!title.equals(state.title())) {
+            state = state.withTitle(title);
             bossBar.setTitle(title);
         }
 
+        players.put(playerId, state);
         if (entering) {
             bossBar.setProgress(0.0);
             bossBar.addPlayer(player);
@@ -63,43 +88,132 @@ public class VillageBossBarManager {
 
     public void fadeOut(Player player) {
         UUID playerId = player.getUniqueId();
-        BossBar bossBar = bossBars.get(playerId);
-        if (bossBar == null || !bossBar.getPlayers().contains(player)) {
+        PlayerState state = players.get(playerId);
+        if (state == null || !state.bossBar().getPlayers().contains(player)) {
             remove(player);
             return;
         }
-        if (!fadingPlayers.add(playerId)) {
+        if (state.fading()) {
             return;
         }
 
-        animator.fadeOut(playerId, bossBar, () -> remove(player));
+        state = state.withFading(true);
+        players.put(playerId, state);
+        fadeOutAnimation(playerId, state.bossBar(), () -> remove(player));
     }
 
     public void remove(Player player) {
         UUID playerId = player.getUniqueId();
-        BossBar bossBar = bossBars.remove(playerId);
-        titles.remove(playerId);
-        detailRotator.remove(playerId);
-        fadingPlayers.remove(playerId);
-        animator.cancel(playerId);
-        if (bossBar != null) {
-            bossBar.removeAll();
+        PlayerState state = players.remove(playerId);
+        if (state != null) {
+            cancelAnimation(playerId, state);
+            state.bossBar().removeAll();
         }
     }
 
     public void removeAll() {
-        for (BossBar bossBar : bossBars.values()) {
-            bossBar.removeAll();
+        for (Map.Entry<UUID, PlayerState> entry : players.entrySet()) {
+            cancelAnimation(entry.getKey(), entry.getValue());
+            entry.getValue().bossBar().removeAll();
         }
-        animator.cancelAll();
-        bossBars.clear();
-        titles.clear();
-        detailRotator.clear();
-        fadingPlayers.clear();
+        players.clear();
+    }
+
+    private String nextDetail(UUID playerId, VillageStats stats, long rotationMillis) {
+        long now = System.currentTimeMillis();
+        PlayerState state = players.get(playerId);
+        long pageEnd = state == null ? 0L : state.detailPageEnd();
+        int detailPage = state == null ? 0 : state.detailPage();
+
+        if (pageEnd == 0L) {
+            detailPage = 0;
+            if (state != null) {
+                state = state.withDetail(detailPage, now + rotationMillis);
+                players.put(playerId, state);
+            }
+        } else if (now >= pageEnd) {
+            detailPage = (detailPage + 1) % 3;
+            if (state != null) {
+                state = state.withDetail(detailPage, now + rotationMillis);
+                players.put(playerId, state);
+            }
+        }
+
+        return switch (detailPage) {
+            case 0 -> "Growth: " + growthLabel(stats.growthState());
+            case 1 -> "Jobs: " + stats.employed();
+            default -> "Golems: " + stats.ironGolems();
+        };
+    }
+
+    private String growthLabel(VillageStats.GrowthState state) {
+        return switch (state) {
+            case GROWING -> "Growing";
+            case BREEDING -> "Breeding";
+            case NEEDING_FOOD -> "Needing Food";
+            case AT_CAPACITY -> "Capacity";
+        };
     }
 
     private void animateProgress(UUID playerId, BossBar bossBar, double targetProgress) {
-        animator.animateProgress(playerId, bossBar, targetProgress, 20);
+        PlayerState state = cancelAnimation(playerId, players.get(playerId));
+
+        BukkitRunnable animation = new BukkitRunnable() {
+            private int elapsedTicks;
+
+            @Override
+            public void run() {
+                elapsedTicks++;
+                bossBar.setProgress(targetProgress * Math.min(1.0, elapsedTicks / 20.0));
+                if (elapsedTicks >= 20) {
+                    PlayerState current = players.get(playerId);
+                    if (current != null) {
+                        players.put(playerId, current.withAnimation(null));
+                    }
+                    cancel();
+                }
+            }
+        };
+        players.put(playerId, state.withAnimation(animation));
+        animation.runTaskTimer(plugin, 1L, 1L);
+    }
+
+    private void fadeOutAnimation(UUID playerId, BossBar bossBar, Runnable onComplete) {
+        PlayerState state = cancelAnimation(playerId, players.get(playerId));
+        double startingProgress = bossBar.getProgress();
+        if (startingProgress <= 0.0) {
+            onComplete.run();
+            return;
+        }
+
+        BukkitRunnable animation = new BukkitRunnable() {
+            private int elapsedTicks;
+
+            @Override
+            public void run() {
+                elapsedTicks++;
+                bossBar.setProgress(startingProgress
+                        * (1.0 - Math.min(1.0, elapsedTicks / 20.0)));
+                if (elapsedTicks >= 20) {
+                    onComplete.run();
+                    cancel();
+                }
+            }
+        };
+        players.put(playerId, state.withAnimation(animation));
+        animation.runTaskTimer(plugin, 1L, 1L);
+    }
+
+    private PlayerState cancelAnimation(UUID playerId, PlayerState state) {
+        if (state == null) {
+            return null;
+        }
+        if (state.animation() != null) {
+            state.animation().cancel();
+        }
+        state = state.withAnimation(null);
+        players.put(playerId, state);
+        return state;
     }
 
     private void playVillageEnterNoise(Player player) {

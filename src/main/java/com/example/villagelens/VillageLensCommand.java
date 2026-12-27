@@ -54,7 +54,6 @@ public class VillageLensCommand implements TabExecutor {
             player.sendMessage(ChatColor.GREEN + "Status: enabled. "
                     + ChatColor.WHITE + "Use " + ChatColor.YELLOW
                     + "/villagelens disable" + ChatColor.WHITE + " to turn it off.");
-            refresh.run();
         }
         return true;
     }

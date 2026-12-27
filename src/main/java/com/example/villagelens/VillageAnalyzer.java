@@ -1,6 +1,7 @@
 package com.example.villagelens;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Raid;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -9,6 +10,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.IronGolem;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.memory.MemoryKey;
+import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -18,19 +20,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 public class VillageAnalyzer {
 
     private static final long RAID_CACHE_TTL_MILLIS = 1000L;
-    private static final long VILLAGE_STATS_CACHE_TTL_MILLIS = 1000L;
+    private static final long GROWING_DURATION_MILLIS = 5 * 60 * 1000L;
 
     private final Map<String, Set<String>> chunkBedIndex = new HashMap<>();
     private final Map<String, RaidCacheEntry> raidCache = new HashMap<>();
-    private final Map<String, VillageStatsCacheEntry> villageStatsCache = new HashMap<>();
-    private final VillageGrowthAnalyzer growthAnalyzer = new VillageGrowthAnalyzer();
+    private final Map<String, PopulationSnapshot> populationSnapshots = new HashMap<>();
 
     private record RaidCacheEntry(long expiresAtMillis, List<Location> raidLocations) {}
-    private record VillageStatsCacheEntry(long expiresAtMillis, VillageStats stats) {}
+    private record PopulationSnapshot(int population, long growingUntilMillis) {}
 
     public record VillageBorder(Location center, double radius) {}
 
@@ -43,30 +45,18 @@ public class VillageAnalyzer {
 
     public VillageStats countVillage(Collection<Villager> village, Location playerLocation) {
         if (village == null || village.isEmpty()) {
-            return new VillageStats(0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    VillageGrowthState.NEEDING_FOOD);
+            return new VillageStats(0, 0, 0, 0,
+                    VillageStats.GrowthState.NEEDING_FOOD);
         }
 
-        if (playerLocation != null && playerLocation.getWorld() != null) {
-            VillageStats cached = getCachedVillageStats(village);
-            if (cached != null) {
-                return cached;
-            }
-        }
         int employed = 0;
-        Set<String> poiLocations = new HashSet<>();
         Set<String> bedLocations = new HashSet<>();
 
         for (Villager villager : village) {
             Location home = villager.getMemory(MemoryKey.HOME);
             if (isValidBedLocation(home, villager.getWorld())) {
-                String bedLocation = getBedKey(home);
-                poiLocations.add(locationKey(home));
-                bedLocations.add(bedLocation);
+                bedLocations.add(getBedKey(home));
             }
-
-            addPoiLocation(poiLocations, villager.getMemory(MemoryKey.JOB_SITE), villager.getLocation(), Double.MAX_VALUE);
-            addPoiLocation(poiLocations, villager.getMemory(MemoryKey.MEETING_POINT), villager.getLocation(), Double.MAX_VALUE);
 
             Location jobSite = villager.getMemory(MemoryKey.JOB_SITE);
             boolean hasProfession = villager.getProfession() != Villager.Profession.NONE
@@ -83,7 +73,7 @@ public class VillageAnalyzer {
         Location villageCenter = calculateVillageCenter(village, playerLocation);
         if (villageCenter != null) {
             double villageRadius = Math.max(BED_SEARCH_FALLBACK_DISTANCE,
-                    calculateVillageRadius(villageCenter, village));
+                    calculateVillageRadius(villageCenter, village, MAX_DYNAMIC_RADIUS));
             scanCachedPhysicalBeds(villageCenter, villageRadius, bedLocations);
         }
 
@@ -91,15 +81,11 @@ public class VillageAnalyzer {
         String populationKey = villageCenter != null && villageCenter.getWorld() != null
                 ? villageCenter.getWorld().getName() + ":" + villageCenter.getBlockX() + ":" + villageCenter.getBlockZ()
                 : "unknown";
-        VillageGrowthAnalyzer.Analysis growth = growthAnalyzer.analyze(
+        VillageStats.GrowthState growthState = analyzeGrowth(
                 village, populationKey, bedLocations.size());
 
-        VillageStats result = new VillageStats(village.size(), employed, bedLocations.size(), poiLocations.size(), ironGolems,
-                villageCenter != null ? villageCenter.getBlockX() : 0,
-                villageCenter != null ? villageCenter.getBlockZ() : 0,
-                growth.adultVillagers(), growth.willingVillagers(), growth.state());
-        cacheVillageStats(village, result);
-        return result;
+        return new VillageStats(village.size(), employed, bedLocations.size(), ironGolems,
+                growthState);
     }
 
     public VillageBorder calculateVillageBorder(Collection<Villager> village, Location reference, double maximumRadius) {
@@ -112,17 +98,15 @@ public class VillageAnalyzer {
         return new VillageBorder(center, radius);
     }
 
-    public double calculateVillageRadius(Location center, Collection<Villager> village) {
-        return calculateVillageRadius(center, village, MAX_DYNAMIC_RADIUS);
-    }
-
     public double calculateVillageRadius(Location center, Collection<Villager> village, double maximumRadius) {
         double radiusSquared = 0.0;
         for (Villager villager : village) {
-            radiusSquared = Math.max(radiusSquared, villager.getLocation().distanceSquared(center));
-            radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.HOME), center, radiusSquared);
-            radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.JOB_SITE), center, radiusSquared);
-            radiusSquared = getMaxPoiDistanceSquared(villager.getMemory(MemoryKey.MEETING_POINT), center, radiusSquared);
+            radiusSquared = Math.max(radiusSquared,
+                    LocationUtils.furthestDistanceSquared(center,
+                            villager.getLocation(),
+                            villager.getMemory(MemoryKey.HOME),
+                            villager.getMemory(MemoryKey.JOB_SITE),
+                            villager.getMemory(MemoryKey.MEETING_POINT)));
         }
         return Math.min(Math.max(MIN_DYNAMIC_RADIUS, maximumRadius), Math.sqrt(radiusSquared));
     }
@@ -133,10 +117,8 @@ public class VillageAnalyzer {
         }
 
         double linkDistanceSquared = VILLAGE_LINK_DISTANCE * VILLAGE_LINK_DISTANCE;
-        Collection<Entity> nearby = location.getWorld().getNearbyEntities(
-                location, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
-                entity -> entity instanceof Villager
-        );
+        Collection<Entity> nearby = getNearbyEntities(location, VILLAGE_LINK_DISTANCE,
+                entity -> entity instanceof Villager);
 
         Villager seed = null;
         double nearestVillagerDistanceSquared = linkDistanceSquared;
@@ -167,10 +149,8 @@ public class VillageAnalyzer {
                 currentHome = currentLocation;
             }
 
-            Collection<Entity> neighbors = location.getWorld().getNearbyEntities(
-                    currentLocation, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE, VILLAGE_LINK_DISTANCE,
-                    entity -> entity instanceof Villager
-            );
+            Collection<Entity> neighbors = getNearbyEntities(currentLocation, VILLAGE_LINK_DISTANCE,
+                    entity -> entity instanceof Villager);
             for (Entity entity : neighbors) {
                 Villager villager = (Villager) entity;
                 UUID villagerId = villager.getUniqueId();
@@ -202,19 +182,13 @@ public class VillageAnalyzer {
             return false;
         }
 
-        double distanceSquared = distance * distance;
         for (Villager villager : village) {
-            Location villagerLocation = villager.getLocation();
-            if (villagerLocation.getWorld() != null
-                    && villagerLocation.getWorld().equals(location.getWorld())
-                    && villagerLocation.distanceSquared(location) <= distanceSquared) {
+            if (LocationUtils.withinDistance(villager.getLocation(), location, distance)) {
                 return true;
             }
 
             Location home = villager.getMemory(MemoryKey.HOME);
-            if (home != null && home.getWorld() != null
-                    && home.getWorld().equals(location.getWorld())
-                    && home.distanceSquared(location) <= distanceSquared) {
+            if (LocationUtils.withinDistance(home, location, distance)) {
                 return true;
             }
         }
@@ -243,11 +217,8 @@ public class VillageAnalyzer {
                     new RaidCacheEntry(now + RAID_CACHE_TTL_MILLIS, List.copyOf(raidLocations)));
         }
 
-        double raidDistanceSquared = RAID_DISTANCE * RAID_DISTANCE;
         for (Location raidLocation : raidLocations) {
-            if (raidLocation.getWorld() != null
-                    && raidLocation.getWorld().equals(world)
-                    && raidLocation.distanceSquared(location) <= raidDistanceSquared) {
+            if (LocationUtils.withinDistance(raidLocation, location, RAID_DISTANCE)) {
                 return true;
             }
         }
@@ -288,11 +259,8 @@ public class VillageAnalyzer {
 
         Set<UUID> golemIds = new HashSet<>();
         for (Villager villager : village) {
-            Collection<Entity> nearby = villager.getWorld().getNearbyEntities(
-                    villager.getLocation(), IRON_GOLEM_SEARCH_DISTANCE, IRON_GOLEM_SEARCH_DISTANCE,
-                    IRON_GOLEM_SEARCH_DISTANCE,
-                    entity -> entity instanceof IronGolem
-            );
+            Collection<Entity> nearby = getNearbyEntities(villager.getLocation(),
+                    IRON_GOLEM_SEARCH_DISTANCE, entity -> entity instanceof IronGolem);
             for (Entity entity : nearby) {
                 golemIds.add(entity.getUniqueId());
             }
@@ -333,8 +301,7 @@ public class VillageAnalyzer {
 
     public void invalidateBedCache() {
         chunkBedIndex.clear();
-        villageStatsCache.clear();
-        growthAnalyzer.clear();
+        populationSnapshots.clear();
     }
 
     private void scanCachedPhysicalBeds(Location center, double radius, Set<String> bedLocations) {
@@ -403,9 +370,56 @@ public class VillageAnalyzer {
         return Set.copyOf(beds);
     }
 
+    private VillageStats.GrowthState analyzeGrowth(Collection<Villager> villagers, String populationKey, int bedCount) {
+        int willingVillagers = 0;
+
+        for (Villager villager : villagers) {
+            int breedingFood = 0;
+            if (villager.getInventory() != null) {
+                for (ItemStack item : villager.getInventory().getContents()) {
+                    if (item != null && isBreedingFood(item.getType())) {
+                        breedingFood += item.getAmount();
+                    }
+                }
+            }
+
+            if (villager.isAdult() && breedingFood >= 12) {
+                willingVillagers++;
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        PopulationSnapshot previous = populationSnapshots.get(populationKey);
+        PopulationSnapshot updated;
+
+        if (previous != null && villagers.size() > previous.population()) {
+            updated = new PopulationSnapshot(villagers.size(), now + GROWING_DURATION_MILLIS);
+        } else if (previous != null && now < previous.growingUntilMillis()) {
+            updated = new PopulationSnapshot(villagers.size(), previous.growingUntilMillis());
+        } else {
+            updated = new PopulationSnapshot(villagers.size(), 0L);
+        }
+        populationSnapshots.put(populationKey, updated);
+
+        if (bedCount <= villagers.size()) {
+            return VillageStats.GrowthState.AT_CAPACITY;
+        } else if (updated.growingUntilMillis() > now) {
+            return VillageStats.GrowthState.GROWING;
+        } else if (willingVillagers >= 2) {
+            return VillageStats.GrowthState.BREEDING;
+        }
+        return VillageStats.GrowthState.NEEDING_FOOD;
+    }
+
+    private boolean isBreedingFood(Material material) {
+        return material == Material.BREAD
+                || material == Material.CARROT
+                || material == Material.POTATO
+                || material == Material.BEETROOT;
+    }
+
     private boolean isValidBedLocation(Location location, org.bukkit.World world) {
-        if (location == null || location.getWorld() == null || world == null
-                || !location.getWorld().equals(world)) {
+        if (!LocationUtils.sameWorld(location, world)) {
             return false;
         }
 
@@ -413,69 +427,12 @@ public class VillageAnalyzer {
         return typeName.endsWith("_BED") || typeName.equals("BED");
     }
 
-    private String villageStatsKey(Collection<Villager> village) {
-        if (village == null) {
-            return "[]";
+    private Collection<Entity> getNearbyEntities(Location location, double radius,
+                                                Predicate<Entity> predicate) {
+        if (location.getWorld() == null) {
+            return List.of();
         }
-
-        List<String> signatures = new ArrayList<>();
-        for (Villager villager : village) {
-            if (villager != null) {
-                signatures.add(villager.getUniqueId() + "|"
-                        + villager.getProfession().name() + "|"
-                        + locationKey(villager.getMemory(MemoryKey.HOME)) + "|"
-                        + locationKey(villager.getMemory(MemoryKey.JOB_SITE)) + "|"
-                        + locationKey(villager.getMemory(MemoryKey.MEETING_POINT)));
-            }
-        }
-        signatures.sort((first, second) -> {
-            if (first == null) {
-                return second == null ? 0 : -1;
-            }
-            if (second == null) {
-                return 1;
-            }
-            return first.compareTo(second);
-        });
-        return signatures.toString();
+        return location.getWorld().getNearbyEntities(location, radius, radius, radius, predicate);
     }
 
-    private String locationKey(Location location) {
-        if (location == null || location.getWorld() == null) {
-            return "-";
-        }
-        return location.getWorld().getName() + ":"
-                + location.getBlockX() + ":"
-                + location.getBlockY() + ":"
-                + location.getBlockZ();
-    }
-
-    private VillageStats getCachedVillageStats(Collection<Villager> village) {
-        VillageStatsCacheEntry entry = villageStatsCache.get(villageStatsKey(village));
-        if (entry != null && entry.expiresAtMillis() > System.currentTimeMillis()) {
-            return entry.stats();
-        }
-        villageStatsCache.remove(villageStatsKey(village));
-        return null;
-    }
-
-    private void cacheVillageStats(Collection<Villager> village, VillageStats stats) {
-        villageStatsCache.put(villageStatsKey(village),
-                new VillageStatsCacheEntry(System.currentTimeMillis() + VILLAGE_STATS_CACHE_TTL_MILLIS, stats));
-    }
-
-    private double getMaxPoiDistanceSquared(Location poi, Location center, double currentMax) {
-        if (poi != null && poi.getWorld() != null && poi.getWorld().equals(center.getWorld())) {
-            return Math.max(currentMax, poi.distanceSquared(center));
-        }
-        return currentMax;
-    }
-
-    private void addPoiLocation(Set<String> poiLocations, Location poi, Location center, double radius) {
-        if (poi != null && poi.getWorld() != null
-                && poi.getWorld().equals(center.getWorld())
-                && poi.distanceSquared(center) <= radius * radius) {
-            poiLocations.add(locationKey(poi));
-        }
-    }
 }
