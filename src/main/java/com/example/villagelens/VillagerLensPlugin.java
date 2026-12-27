@@ -27,12 +27,13 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     private static final long UPDATE_INTERVAL_TICKS = 40L;
     private static final long DISTANCE_CHECK_INTERVAL_TICKS = 10L;
-    private static final double BOSS_BAR_DISTANCE = 32.0;
+    private static final double BOSS_BAR_DISTANCE = 64.0;
 
     private BukkitTask updateTask;
     private final Set<UUID> disabledPlayers = new HashSet<>();
     private final VillageAnalyzer analyzer = new VillageAnalyzer();
     private final Map<UUID, Location> lastAnalyzedLocations = new HashMap<>();
+    private final Map<UUID, Collection<Villager>> trackedVillages = new HashMap<>();
     private VillageBossBarManager bossBarManager;
 
     @Override
@@ -80,8 +81,6 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             List<String> suggestions = new ArrayList<>();
             suggestions.add("enable");
             suggestions.add("disable");
-            suggestions.add("32");
-            suggestions.add("64");
 
             String input = args[0].toLowerCase();
             suggestions.removeIf(suggestion -> !suggestion.toLowerCase().startsWith(input));
@@ -104,6 +103,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         lastAnalyzedLocations.remove(playerId);
+        trackedVillages.remove(playerId);
         bossBarManager.remove(event.getPlayer());
     }
 
@@ -116,6 +116,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
         bossBarManager.removeAll();
         lastAnalyzedLocations.clear();
+        trackedVillages.clear();
 
         saveDisabledPlayers();
     }
@@ -153,6 +154,9 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
                 player.sendMessage(ChatColor.YELLOW + "VillageLens has been disabled for you.");
                 return true;
             }
+
+            player.sendMessage(ChatColor.RED + "Usage: /villagelens [enable|disable]");
+            return true;
         }
 
         if (disabledPlayers.contains(playerId)) {
@@ -169,29 +173,15 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         Collection<Villager> village = analyzer.findVillageVillagers(player.getLocation());
         if (village.isEmpty()) {
             removeBossBar(player);
-            player.sendMessage(ChatColor.YELLOW + "You must be near a villager's claimed bed to view VillageLens.");
+            player.sendMessage(ChatColor.YELLOW + "You must be near a village to view VillageLens.");
             return true;
         }
 
-        double radius = analyzer.calculateVillageRadius(player.getLocation(), village);
-        if (args.length > 0) {
-            try {
-                radius = Double.parseDouble(args[0]);
-                if (!Double.isFinite(radius) || radius <= 0) {
-                    player.sendMessage(ChatColor.RED + "Radius must be a positive number.");
-                    return true;
-                }
-            } catch (NumberFormatException e) {
-                player.sendMessage(ChatColor.RED + "Invalid number: " + args[0]);
-                return true;
-            }
-        }
-
-        VillageStats stats = analyzer.countVillageVillagers(player.getLocation(), radius, village);
+        VillageStats stats = analyzer.countVillage(village);
 
         if (stats.totalVillagers() == 0 && stats.poiCount() == 0) {
             removeBossBar(player);
-            player.sendMessage(ChatColor.YELLOW + "No village POIs or villagers found within " + (int) radius + " blocks.");
+            player.sendMessage(ChatColor.YELLOW + "No village POIs or villagers found.");
             return true;
         }
 
@@ -217,15 +207,23 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             return;
         }
 
+        UUID playerId = player.getUniqueId();
         Collection<Villager> village = analyzer.findVillageVillagers(location);
         if (village.isEmpty()) {
+            Collection<Villager> tracked = trackedVillages.get(playerId);
+            if (tracked != null && analyzer.isNearVillage(location, tracked, BOSS_BAR_DISTANCE)) {
+                village = tracked;
+            } else {
+                trackedVillages.remove(playerId);
+                fadeOutBossBar(player);
+                return;
+            }
+        } else if (!analyzer.isNearVillage(location, village, BOSS_BAR_DISTANCE)) {
+            trackedVillages.remove(playerId);
             fadeOutBossBar(player);
             return;
-        }
-
-        if (!analyzer.isNearVillage(location, village, BOSS_BAR_DISTANCE)) {
-            fadeOutBossBar(player);
-            return;
+        } else {
+            trackedVillages.put(playerId, village);
         }
 
         VillageStats stats = analyzer.countVillage(village);
@@ -241,6 +239,7 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     private void removeBossBar(Player player) {
         bossBarManager.remove(player);
         lastAnalyzedLocations.remove(player.getUniqueId());
+        trackedVillages.remove(player.getUniqueId());
     }
 
     private void fadeOutBossBar(Player player) {

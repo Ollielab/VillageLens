@@ -6,12 +6,11 @@ description: Counts villagers belonging to a village around a player or location
 
 commands:
   villagelens:
-    description: Counts villagers or toggles VillageLens.
-    usage: /villagelens [enable|disable|radius]
-    aliases: [vcount]
-    permission: villagelens.use
+    description: Shows village stats or toggles VillageLens.
+    usage: /villagelens [enable|disable]
+    permission: villagelens.stats
 
 permissions:
-  villagelens.use:
-    description: Allows counting villagers in a village.
+  villagelens.stats:
+    description: Allows viewing village stats.
     default: true

@@ -137,18 +137,13 @@ public class VillageAnalyzer {
         );
 
         Villager seed = null;
-        double nearestHomeDistanceSquared = linkDistanceSquared;
+        double nearestVillagerDistanceSquared = linkDistanceSquared;
         for (Entity entity : nearby) {
             Villager villager = (Villager) entity;
-            Location home = villager.getMemory(MemoryKey.HOME);
-            if (home != null && home.getWorld() != null
-                    && home.getWorld().equals(location.getWorld())
-                    && home.getBlock().getType().name().endsWith("_BED")) {
-                double distanceSquared = home.distanceSquared(location);
-                if (distanceSquared <= nearestHomeDistanceSquared) {
-                    nearestHomeDistanceSquared = distanceSquared;
-                    seed = villager;
-                }
+            double distanceSquared = villager.getLocation().distanceSquared(location);
+            if (distanceSquared <= nearestVillagerDistanceSquared) {
+                nearestVillagerDistanceSquared = distanceSquared;
+                seed = villager;
             }
         }
 
