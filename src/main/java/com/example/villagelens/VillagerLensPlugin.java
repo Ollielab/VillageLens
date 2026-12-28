@@ -23,6 +23,7 @@ import java.util.UUID;
 public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     private static final long PLAYER_JOIN_UPDATE_DELAY_TICKS = 40L;
+    private static final String STATS_PERMISSION = "villagelens.stats";
 
     private BukkitTask updateTask;
     private final VillageAnalyzer analyzer = new VillageAnalyzer();
@@ -83,7 +84,8 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        if (config.isDisabled(player.getUniqueId())) {
+        if (!player.hasPermission(STATS_PERMISSION)
+                || config.isDisabled(player.getUniqueId())) {
             return;
         }
 
@@ -149,7 +151,8 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
     private void updateBossBar(Player player) {
         Location location = player.getLocation();
 
-        if (config.isDisabled(player.getUniqueId())) {
+        if (!player.hasPermission(STATS_PERMISSION)
+                || config.isDisabled(player.getUniqueId())) {
             borderManager.cancel(player.getUniqueId());
             removeBossBar(player);
             return;
