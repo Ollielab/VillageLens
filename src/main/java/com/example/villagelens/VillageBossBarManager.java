@@ -122,22 +122,23 @@ public class VillageBossBarManager {
     private String nextDetail(UUID playerId, VillageStats stats, long rotationMillis) {
         long now = System.currentTimeMillis();
         PlayerState state = players.get(playerId);
-        long pageEnd = state == null ? 0L : state.detailPageEnd();
-        int detailPage = state == null ? 0 : state.detailPage();
+        if (state == null) {
+            return switch (0) {
+                case 0 -> "Growth: " + growthLabel(stats.growthState());
+                default -> "Golems: " + stats.ironGolems();
+            };
+        }
+
+        int detailPage = state.detailPage();
+        long pageEnd = state.detailPageEnd();
 
         if (pageEnd == 0L) {
-            detailPage = 0;
-            if (state != null) {
-                state = state.withDetail(detailPage, now + rotationMillis);
-                players.put(playerId, state);
-            }
+            state = state.withDetail(0, now + rotationMillis);
         } else if (now >= pageEnd) {
             detailPage = (detailPage + 1) % 3;
-            if (state != null) {
-                state = state.withDetail(detailPage, now + rotationMillis);
-                players.put(playerId, state);
-            }
+            state = state.withDetail(detailPage, now + rotationMillis);
         }
+        players.put(playerId, state);
 
         return switch (detailPage) {
             case 0 -> "Growth: " + growthLabel(stats.growthState());
@@ -148,7 +149,6 @@ public class VillageBossBarManager {
 
     private String growthLabel(VillageStats.GrowthState state) {
         return switch (state) {
-            case GROWING -> "Growing";
             case BREEDING -> "Breeding";
             case NEEDING_FOOD -> "Needing Food";
             case AT_CAPACITY -> "Capacity";

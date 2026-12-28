@@ -8,7 +8,6 @@ public record VillageStats(
         GrowthState growthState
 ) {
     public enum GrowthState {
-        GROWING,
         BREEDING,
         NEEDING_FOOD,
         AT_CAPACITY
