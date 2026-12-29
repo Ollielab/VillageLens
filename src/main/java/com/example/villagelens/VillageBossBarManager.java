@@ -151,7 +151,7 @@ public class VillageBossBarManager {
         return switch (state) {
             case BREEDING -> "Breeding";
             case NEEDING_FOOD -> "Needing Food";
-            case AT_CAPACITY -> "Capacity";
+            case AT_CAPACITY -> "At Capacity";
         };
     }
 
