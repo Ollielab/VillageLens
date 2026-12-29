@@ -3,17 +3,22 @@ package com.example.villagelens;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BellRingEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -110,16 +115,33 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onBlockBreak(BlockBreakEvent event) {
-        if (event.getBlock().getBlockData() instanceof org.bukkit.block.data.type.Bed) {
-            analyzer.invalidateBedCache();
-        }
+        analyzer.invalidateBedCache(event.getBlock().getLocation());
     }
 
     @EventHandler
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (event.getBlock().getBlockData() instanceof org.bukkit.block.data.type.Bed) {
-            analyzer.invalidateBedCache();
-        }
+        analyzer.invalidateBedCache(event.getBlock().getLocation());
+    }
+
+    @EventHandler
+    public void onBedBlockBurn(BlockBurnEvent event) {
+        analyzer.invalidateBedCache(event.getBlock().getLocation());
+    }
+
+    @EventHandler
+    public void onBlockExplode(BlockExplodeEvent event) {
+        invalidateBedCache(event.blockList());
+    }
+
+    @EventHandler
+    public void onEntityExplode(EntityExplodeEvent event) {
+        invalidateBedCache(event.blockList());
+    }
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent event) {
+        analyzer.invalidateBedCache(event.getWorld(),
+                event.getChunk().getX(), event.getChunk().getZ());
     }
 
     @EventHandler
@@ -251,6 +273,12 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
 
     private void fadeOutBossBar(Player player) {
         bossBarManager.fadeOut(player);
+    }
+
+    private void invalidateBedCache(Collection<Block> blocks) {
+        for (Block block : blocks) {
+            analyzer.invalidateBedCache(block.getLocation());
+        }
     }
 
 }

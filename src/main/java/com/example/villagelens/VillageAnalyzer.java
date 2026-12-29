@@ -264,8 +264,30 @@ public class VillageAnalyzer {
         return golemIds.size();
     }
 
-    public void invalidateBedCache() {
-        chunkBedIndex.clear();
+    public void invalidateBedCache(Location location) {
+        if (location == null || location.getWorld() == null
+                || !(location.getBlock().getBlockData() instanceof Bed bedData)) {
+            return;
+        }
+
+        BedLocation bed = getBedLocation(location, bedData);
+        World world = location.getWorld();
+        chunkBedIndex.remove(chunkKey(world, bed.minX() >> 4, bed.minZ() >> 4));
+        chunkBedIndex.remove(chunkKey(world, bed.maxX() >> 4, bed.maxZ() >> 4));
+    }
+
+    public void invalidateBedCache(World world, int chunkX, int chunkZ) {
+        if (world == null) {
+            return;
+        }
+
+        for (int offsetX = -1; offsetX <= 1; offsetX++) {
+            for (int offsetZ = -1; offsetZ <= 1; offsetZ++) {
+                if (Math.abs(offsetX) + Math.abs(offsetZ) <= 1) {
+                    chunkBedIndex.remove(chunkKey(world, chunkX + offsetX, chunkZ + offsetZ));
+                }
+            }
+        }
     }
 
     private void scanCachedPhysicalBeds(Location center, double radius, Set<BedLocation> bedLocations) {
@@ -282,9 +304,12 @@ public class VillageAnalyzer {
 
         for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
             for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                String chunkKey = world.getName() + ":" + chunkX + ":" + chunkZ;
+                String chunkKey = chunkKey(world, chunkX, chunkZ);
                 Set<BedLocation> indexedBeds = chunkBedIndex.get(chunkKey);
                 if (indexedBeds == null) {
+                    if (!world.isChunkLoaded(chunkX, chunkZ)) {
+                        continue;
+                    }
                     indexedBeds = scanChunkForBeds(world, chunkX, chunkZ);
                     chunkBedIndex.put(chunkKey, indexedBeds);
                 }
@@ -327,8 +352,10 @@ public class VillageAnalyzer {
     }
 
     private BedLocation getBedLocation(Location location) {
-        Bed bed = (Bed) location.getBlock().getBlockData();
+        return getBedLocation(location, (Bed) location.getBlock().getBlockData());
+    }
 
+    private BedLocation getBedLocation(Location location, Bed bed) {
         int otherX = location.getBlockX();
         int otherZ = location.getBlockZ();
         if (bed.getPart() == Bed.Part.HEAD) {
@@ -354,6 +381,10 @@ public class VillageAnalyzer {
         int minZ = Math.min(location.getBlockZ(), otherZ);
         int maxZ = Math.max(location.getBlockZ(), otherZ);
         return new BedLocation(location.getWorld(), minX, location.getBlockY(), minZ, maxX, maxZ);
+    }
+
+    private String chunkKey(World world, int chunkX, int chunkZ) {
+        return world.getName() + ":" + chunkX + ":" + chunkZ;
     }
 
     private VillageStats.GrowthState analyzeGrowth(Collection<Villager> villagers, int bedCount) {
