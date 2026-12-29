@@ -14,6 +14,7 @@ public class VillageLensConfig {
     private static final int DEFAULT_VILLAGE_BORDER_DURATION_SECONDS = 60;
     private static final double DEFAULT_VILLAGE_BORDER_AIR_HEIGHT = 7.0;
     private static final double DEFAULT_VILLAGE_BORDER_MAX_RADIUS = 128.0;
+    private static final int DEFAULT_BOSS_BAR_UNDERGROUND_DEPTH_BLOCKS = 32;
 
     private final JavaPlugin plugin;
     private final Set<UUID> disabledPlayers = new HashSet<>();
@@ -73,6 +74,11 @@ public class VillageLensConfig {
         double radius = plugin.getConfig().getDouble("village-border-max-radius",
                 DEFAULT_VILLAGE_BORDER_MAX_RADIUS);
         return Math.max(VillageAnalyzer.MIN_DYNAMIC_RADIUS, radius);
+    }
+
+    public int bossBarUndergroundDepthBlocks() {
+        return Math.max(1, plugin.getConfig().getInt("boss-bar-underground-depth-blocks",
+                DEFAULT_BOSS_BAR_UNDERGROUND_DEPTH_BLOCKS));
     }
 
     private void saveDisabledPlayers() {

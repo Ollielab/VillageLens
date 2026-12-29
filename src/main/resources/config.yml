@@ -3,4 +3,5 @@ boss-bar-detail-rotation-seconds: 5
 village-border-duration-seconds: 60
 village-border-air-height: 7.0
 village-border-max-radius: 128.0
+boss-bar-underground-depth-blocks: 32
 disabled-players: []

@@ -1,6 +1,8 @@
 package com.example.villagelens;
 
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
@@ -181,6 +183,12 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             trackedVillages.put(playerId, village);
         }
 
+        if (isDeepUndergroundWithoutUndergroundVillage(location, village)) {
+            trackedVillages.remove(playerId);
+            fadeOutBossBar(player);
+            return;
+        }
+
         VillageStats stats = analyzer.countVillage(village, location);
         if (stats.totalVillagers() == 0) {
             fadeOutBossBar(player);
@@ -202,6 +210,37 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         double dx = border.center().getX() - playerLocation.getX();
         double dz = border.center().getZ() - playerLocation.getZ();
         return dx * dx + dz * dz <= border.radius() * border.radius();
+    }
+
+    private boolean isDeepUndergroundWithoutUndergroundVillage(
+            Location playerLocation, Collection<Villager> village) {
+        World world = playerLocation.getWorld();
+        if (world == null || world.getEnvironment() != World.Environment.NORMAL) {
+            return false;
+        }
+
+        int undergroundDepth = config.bossBarUndergroundDepthBlocks();
+        int playerSurfaceY = world.getHighestBlockYAt(playerLocation.getBlockX(),
+                playerLocation.getBlockZ(), HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        if (playerSurfaceY - playerLocation.getY() < undergroundDepth) {
+            return false;
+        }
+
+        for (Villager villager : village) {
+            Location villagerLocation = villager.getLocation();
+            if (!world.equals(villagerLocation.getWorld())
+                    || Math.abs(villagerLocation.getY() - playerLocation.getY()) > undergroundDepth) {
+                continue;
+            }
+
+            int villageSurfaceY = world.getHighestBlockYAt(villagerLocation.getBlockX(),
+                    villagerLocation.getBlockZ(), HeightMap.MOTION_BLOCKING_NO_LEAVES);
+            if (villageSurfaceY - villagerLocation.getY() >= undergroundDepth) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
 
