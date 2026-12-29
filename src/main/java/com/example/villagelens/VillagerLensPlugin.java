@@ -189,21 +189,34 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
         UUID playerId = player.getUniqueId();
         Collection<Villager> village = analyzer.findVillageVillagers(location);
         if (village.isEmpty()) {
-            Collection<Villager> tracked = trackedVillages.get(playerId);
-            if (tracked != null && isPlayerNearVillageBorder(location, tracked)) {
-                village = tracked;
-            } else {
-                trackedVillages.remove(playerId);
-                fadeOutBossBar(player);
-                return;
-            }
-        } else if (!isPlayerNearVillageBorder(location, village)) {
+            village = trackedVillages.get(playerId);
+        }
+
+        if (village == null || village.isEmpty()) {
             trackedVillages.remove(playerId);
             fadeOutBossBar(player);
             return;
-        } else {
-            trackedVillages.put(playerId, village);
         }
+
+        VillageAnalyzer.VillageBorder border = analyzer.calculateVillageBorder(
+                village, location, config.villageBorderMaxRadius());
+        if (border == null || border.center().getWorld() == null
+                || location.getWorld() == null
+                || !border.center().getWorld().equals(location.getWorld())) {
+            trackedVillages.remove(playerId);
+            fadeOutBossBar(player);
+            return;
+        }
+
+        double dx = border.center().getX() - location.getX();
+        double dz = border.center().getZ() - location.getZ();
+        if (dx * dx + dz * dz > border.radius() * border.radius()) {
+            trackedVillages.remove(playerId);
+            fadeOutBossBar(player);
+            return;
+        }
+
+        trackedVillages.put(playerId, village);
 
         if (isDeepUndergroundWithoutUndergroundVillage(location, village)) {
             trackedVillages.remove(playerId);
@@ -211,27 +224,14 @@ public class VillagerLensPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        VillageStats stats = analyzer.countVillage(village, location);
+        VillageStats stats = analyzer.countVillage(village,
+                border.center(), border.radius());
         if (stats.totalVillagers() == 0) {
             fadeOutBossBar(player);
             return;
         }
 
         bossBarManager.show(player, stats);
-    }
-
-    private boolean isPlayerNearVillageBorder(Location playerLocation, Collection<Villager> village) {
-        VillageAnalyzer.VillageBorder border = analyzer.calculateVillageBorder(
-                village, playerLocation, config.villageBorderMaxRadius());
-        if (border == null || border.center().getWorld() == null
-                || playerLocation.getWorld() == null
-                || !border.center().getWorld().equals(playerLocation.getWorld())) {
-            return false;
-        }
-
-        double dx = border.center().getX() - playerLocation.getX();
-        double dz = border.center().getZ() - playerLocation.getZ();
-        return dx * dx + dz * dz <= border.radius() * border.radius();
     }
 
     private boolean isDeepUndergroundWithoutUndergroundVillage(

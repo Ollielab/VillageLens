@@ -1,5 +1,6 @@
 package com.example.villagelens;
 
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Raid;
@@ -31,7 +32,7 @@ public class VillageAnalyzer {
 
     private record RaidCacheEntry(long expiresAtMillis, List<Location> raidLocations) {}
 
-    private record BedLocation(World world, int minX, int y, int minZ, int maxX, int maxZ) {}
+    private record BedLocation(World world, int minX, int minZ, int maxX, int maxZ) {}
 
     public record VillageBorder(Location center, double radius) {}
 
@@ -42,7 +43,8 @@ public class VillageAnalyzer {
     private static final double BED_SEARCH_FALLBACK_DISTANCE = 48.0;
     static final double MAX_DYNAMIC_RADIUS = 128.0;
 
-    public VillageStats countVillage(Collection<Villager> village, Location playerLocation) {
+    public VillageStats countVillage(Collection<Villager> village, Location villageCenter,
+                                     double villageRadius) {
         if (village == null || village.isEmpty()) {
             return new VillageStats(0, 0, 0, 0,
                     VillageStats.GrowthState.NEEDING_FOOD);
@@ -66,17 +68,14 @@ public class VillageAnalyzer {
             if (hasProfession || hasJobMemory) {
                 employed++;
             }
-
         }
 
-        Location villageCenter = calculateVillageCenter(village, playerLocation);
+        villageRadius = Math.max(BED_SEARCH_FALLBACK_DISTANCE, villageRadius);
         if (villageCenter != null) {
-            double villageRadius = Math.max(BED_SEARCH_FALLBACK_DISTANCE,
-                    calculateVillageRadius(villageCenter, village, MAX_DYNAMIC_RADIUS));
             scanCachedPhysicalBeds(villageCenter, villageRadius, bedLocations);
         }
 
-        int ironGolems = countIronGolems(village);
+        int ironGolems = countIronGolems(villageCenter, villageRadius);
         VillageStats.GrowthState growthState = analyzeGrowth(village, bedLocations.size());
 
         return new VillageStats(village.size(), employed, bedLocations.size(), ironGolems,
@@ -248,20 +247,15 @@ public class VillageAnalyzer {
         return new Location(world, x / count, 0.0, z / count);
     }
 
-    private int countIronGolems(Collection<Villager> village) {
-        if (village.isEmpty()) {
+    private int countIronGolems(Location villageCenter, double villageRadius) {
+        if (villageCenter == null || villageCenter.getWorld() == null) {
             return 0;
         }
 
-        Set<UUID> golemIds = new HashSet<>();
-        for (Villager villager : village) {
-            Collection<Entity> nearby = getNearbyEntities(villager.getLocation(),
-                    IRON_GOLEM_SEARCH_DISTANCE, entity -> entity instanceof IronGolem);
-            for (Entity entity : nearby) {
-                golemIds.add(entity.getUniqueId());
-            }
-        }
-        return golemIds.size();
+        double searchRadius = villageRadius + IRON_GOLEM_SEARCH_DISTANCE;
+        Collection<Entity> nearby = getNearbyEntities(villageCenter, searchRadius,
+                entity -> entity instanceof IronGolem);
+        return nearby.size();
     }
 
     public void invalidateBedCache(Location location) {
@@ -336,14 +330,18 @@ public class VillageAnalyzer {
             return beds;
         }
 
+        ChunkSnapshot snapshot = world.getChunkAt(chunkX, chunkZ).getChunkSnapshot(false, false, false);
         int startX = chunkX << 4;
         int startZ = chunkZ << 4;
-        for (int x = startX; x < startX + 16; x++) {
-            for (int z = startZ; z < startZ + 16; z++) {
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
                 for (int y = world.getMinHeight(); y < world.getMaxHeight(); y++) {
-                    Block block = world.getBlockAt(x, y, z);
-                    if (block.getBlockData() instanceof Bed) {
-                        beds.add(getBedLocation(block.getLocation()));
+                    String typeName = snapshot.getBlockType(x, y, z).name();
+                    if (typeName.endsWith("_BED") || typeName.equals("BED")) {
+                        Block block = world.getBlockAt(startX + x, y, startZ + z);
+                        if (block.getBlockData() instanceof Bed) {
+                            beds.add(getBedLocation(block.getLocation()));
+                        }
                     }
                 }
             }
@@ -380,7 +378,7 @@ public class VillageAnalyzer {
         int maxX = Math.max(location.getBlockX(), otherX);
         int minZ = Math.min(location.getBlockZ(), otherZ);
         int maxZ = Math.max(location.getBlockZ(), otherZ);
-        return new BedLocation(location.getWorld(), minX, location.getBlockY(), minZ, maxX, maxZ);
+        return new BedLocation(location.getWorld(), minX, minZ, maxX, maxZ);
     }
 
     private String chunkKey(World world, int chunkX, int chunkZ) {
@@ -388,28 +386,34 @@ public class VillageAnalyzer {
     }
 
     private VillageStats.GrowthState analyzeGrowth(Collection<Villager> villagers, int bedCount) {
+        if (bedCount <= villagers.size()) {
+            return VillageStats.GrowthState.AT_CAPACITY;
+        }
+
         int willingVillagers = 0;
 
         for (Villager villager : villagers) {
+            if (!villager.isAdult()) {
+                continue;
+            }
+
             int breedingFood = 0;
             if (villager.getInventory() != null) {
                 for (ItemStack item : villager.getInventory().getContents()) {
                     if (item != null && isBreedingFood(item.getType())) {
                         breedingFood += item.getAmount();
+                        if (breedingFood >= 12) {
+                            break;
+                        }
                     }
                 }
             }
 
-            if (villager.isAdult() && breedingFood >= 12) {
-                willingVillagers++;
+            if (breedingFood >= 12 && ++willingVillagers >= 2) {
+                return VillageStats.GrowthState.BREEDING;
             }
         }
 
-        if (bedCount <= villagers.size()) {
-            return VillageStats.GrowthState.AT_CAPACITY;
-        } else if (willingVillagers >= 2) {
-            return VillageStats.GrowthState.BREEDING;
-        }
         return VillageStats.GrowthState.NEEDING_FOOD;
     }
 
