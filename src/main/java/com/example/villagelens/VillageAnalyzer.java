@@ -4,6 +4,7 @@ import org.bukkit.ChunkSnapshot;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Raid;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.type.Bed;
@@ -17,6 +18,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,13 +29,18 @@ import java.util.function.Predicate;
 public class VillageAnalyzer {
 
     private static final long RAID_CACHE_TTL_MILLIS = 1000L;
+    private static final long BED_CHUNK_CACHE_TTL_MILLIS = 5000L;
+    private static final int MAX_CACHED_BED_CHUNKS = 512;
 
     private final Map<String, RaidCacheEntry> raidCache = new HashMap<>();
-    private final Map<String, Set<BedLocation>> chunkBedIndex = new HashMap<>();
+    private final Map<ChunkKey, BedChunkCacheEntry> chunkBedIndex =
+            new LinkedHashMap<>(128, 0.75f, true);
 
     private record RaidCacheEntry(long expiresAtMillis, List<Location> raidLocations) {}
 
     private record BedLocation(World world, int minX, int minZ, int maxX, int maxZ) {}
+    private record ChunkKey(java.util.UUID worldId, int chunkX, int chunkZ) {}
+    private record BedChunkCacheEntry(long expiresAtMillis, Set<BedLocation> beds) {}
 
     public record VillageBorder(Location center, double radius) {}
 
@@ -259,15 +267,20 @@ public class VillageAnalyzer {
     }
 
     public void invalidateBedCache(Location location) {
-        if (location == null || location.getWorld() == null
-                || !(location.getBlock().getBlockData() instanceof Bed bedData)) {
+        if (location == null || location.getWorld() == null) {
             return;
         }
 
-        BedLocation bed = getBedLocation(location, bedData);
+        if (!(location.getBlock().getBlockData() instanceof Bed bed)) {
+            return;
+        }
+
+        BedLocation bedLocation = getBedLocation(location, bed);
         World world = location.getWorld();
-        chunkBedIndex.remove(chunkKey(world, bed.minX() >> 4, bed.minZ() >> 4));
-        chunkBedIndex.remove(chunkKey(world, bed.maxX() >> 4, bed.maxZ() >> 4));
+        chunkBedIndex.remove(new ChunkKey(world.getUID(),
+                bedLocation.minX() >> 4, bedLocation.minZ() >> 4));
+        chunkBedIndex.remove(new ChunkKey(world.getUID(),
+                bedLocation.maxX() >> 4, bedLocation.maxZ() >> 4));
     }
 
     public void invalidateBedCache(World world, int chunkX, int chunkZ) {
@@ -275,13 +288,7 @@ public class VillageAnalyzer {
             return;
         }
 
-        for (int offsetX = -1; offsetX <= 1; offsetX++) {
-            for (int offsetZ = -1; offsetZ <= 1; offsetZ++) {
-                if (Math.abs(offsetX) + Math.abs(offsetZ) <= 1) {
-                    chunkBedIndex.remove(chunkKey(world, chunkX + offsetX, chunkZ + offsetZ));
-                }
-            }
-        }
+        chunkBedIndex.remove(new ChunkKey(world.getUID(), chunkX, chunkZ));
     }
 
     private void scanCachedPhysicalBeds(Location center, double radius, Set<BedLocation> bedLocations) {
@@ -295,17 +302,23 @@ public class VillageAnalyzer {
         int maxChunkX = (center.getBlockX() + blockRadius) >> 4;
         int minChunkZ = (center.getBlockZ() - blockRadius) >> 4;
         int maxChunkZ = (center.getBlockZ() + blockRadius) >> 4;
+        long now = System.currentTimeMillis();
 
         for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
             for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                String chunkKey = chunkKey(world, chunkX, chunkZ);
-                Set<BedLocation> indexedBeds = chunkBedIndex.get(chunkKey);
-                if (indexedBeds == null) {
+                ChunkKey chunkKey = new ChunkKey(world.getUID(), chunkX, chunkZ);
+                BedChunkCacheEntry entry = chunkBedIndex.get(chunkKey);
+                Set<BedLocation> indexedBeds = null;
+                if (entry != null && entry.expiresAtMillis() > now) {
+                    indexedBeds = entry.beds();
+                } else {
                     if (!world.isChunkLoaded(chunkX, chunkZ)) {
                         continue;
                     }
                     indexedBeds = scanChunkForBeds(world, chunkX, chunkZ);
-                    chunkBedIndex.put(chunkKey, indexedBeds);
+                    chunkBedIndex.put(chunkKey,
+                            new BedChunkCacheEntry(now + BED_CHUNK_CACHE_TTL_MILLIS, indexedBeds));
+                    evictOldestBedChunks();
                 }
 
                 for (BedLocation bed : indexedBeds) {
@@ -336,11 +349,11 @@ public class VillageAnalyzer {
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 for (int y = world.getMinHeight(); y < world.getMaxHeight(); y++) {
-                    String typeName = snapshot.getBlockType(x, y, z).name();
-                    if (typeName.endsWith("_BED") || typeName.equals("BED")) {
+                    Material type = snapshot.getBlockType(x, y, z);
+                    if (Tag.BEDS.isTagged(type)) {
                         Block block = world.getBlockAt(startX + x, y, startZ + z);
-                        if (block.getBlockData() instanceof Bed) {
-                            beds.add(getBedLocation(block.getLocation()));
+                        if (block.getBlockData() instanceof Bed bed && bed.getPart() == Bed.Part.HEAD) {
+                            beds.add(getBedLocation(block.getLocation(), bed));
                         }
                     }
                 }
@@ -381,8 +394,12 @@ public class VillageAnalyzer {
         return new BedLocation(location.getWorld(), minX, minZ, maxX, maxZ);
     }
 
-    private String chunkKey(World world, int chunkX, int chunkZ) {
-        return world.getName() + ":" + chunkX + ":" + chunkZ;
+    private void evictOldestBedChunks() {
+        Iterator<ChunkKey> iterator = chunkBedIndex.keySet().iterator();
+        while (chunkBedIndex.size() > MAX_CACHED_BED_CHUNKS && iterator.hasNext()) {
+            iterator.next();
+            iterator.remove();
+        }
     }
 
     private VillageStats.GrowthState analyzeGrowth(Collection<Villager> villagers, int bedCount) {
@@ -401,7 +418,8 @@ public class VillageAnalyzer {
             if (villager.getInventory() != null) {
                 for (ItemStack item : villager.getInventory().getContents()) {
                     if (item != null && isBreedingFood(item.getType())) {
-                        breedingFood += item.getAmount();
+                        breedingFood += item.getAmount()
+                                * (item.getType() == Material.BREAD ? 4 : 1);
                         if (breedingFood >= 12) {
                             break;
                         }
