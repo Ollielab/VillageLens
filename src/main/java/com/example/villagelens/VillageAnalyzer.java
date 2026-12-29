@@ -55,7 +55,7 @@ public class VillageAnalyzer {
                                      double villageRadius) {
         if (village == null || village.isEmpty()) {
             return new VillageStats(0, 0, 0, 0,
-                    VillageStats.GrowthState.NEEDING_FOOD);
+                    VillageStats.GrowthState.NEEDS_FOOD);
         }
 
         int employed = 0;
@@ -404,7 +404,7 @@ public class VillageAnalyzer {
 
     private VillageStats.GrowthState analyzeGrowth(Collection<Villager> villagers, int bedCount) {
         if (bedCount <= villagers.size()) {
-            return VillageStats.GrowthState.AT_CAPACITY;
+            return VillageStats.GrowthState.NEEDS_BEDS;
         }
 
         int willingVillagers = 0;
@@ -432,7 +432,7 @@ public class VillageAnalyzer {
             }
         }
 
-        return VillageStats.GrowthState.NEEDING_FOOD;
+        return VillageStats.GrowthState.NEEDS_FOOD;
     }
 
     private boolean isBreedingFood(Material material) {

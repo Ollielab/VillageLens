@@ -150,8 +150,8 @@ public class VillageBossBarManager {
     private String growthLabel(VillageStats.GrowthState state) {
         return switch (state) {
             case BREEDING -> "Breeding";
-            case NEEDING_FOOD -> "Needing Food";
-            case AT_CAPACITY -> "At Capacity";
+            case NEEDS_FOOD -> "Needs Food";
+            case NEEDS_BEDS -> "Needs Beds";
         };
     }
 
